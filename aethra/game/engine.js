@@ -1,0 +1,265 @@
+// Renderer, post-processing, asset loading, skies, mirror floors and solid-object collision.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+export const TAU = Math.PI * 2;
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const rand = (a, b) => a + Math.random() * (b - a);
+export const pick = a => a[Math.floor(Math.random() * a.length)];
+export const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+export const angDiff = (a, b) => ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI;
+export const isTouch = matchMedia('(pointer: coarse)').matches;
+
+/* ---------- quality ---------- */
+const TIERS = {
+  high: { px: 1.75, shadow: 2048, mirror: 0.6, msaa: 4, people: 30, grass: 18000, far: 1 },
+  medium: { px: 1.25, shadow: 1536, mirror: 0.4, msaa: 2, people: 18, grass: 11000, far: 0.7 },
+  low: { px: 1, shadow: 1024, mirror: 0, msaa: 0, people: 9, grass: 6500, far: 0.45 }
+};
+export const Q = { name: 'high', ...TIERS.high };
+export function setQuality(name) { Object.assign(Q, TIERS[name], { name }); }
+
+/* ---------- renderer ---------- */
+export const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.info.autoReset = false;
+export const scene = new THREE.Scene();
+export const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 3000);
+export const sun = new THREE.DirectionalLight(0xffffff, 3);
+sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+Object.assign(sun.shadow.camera, { near: 1, far: 320 });
+export const hemi = new THREE.HemisphereLight(0xffffff, 0x333333, 0.2);
+scene.add(sun, sun.target, hemi);
+const sunDir = new THREE.Vector3(0.4, 0.7, 0.3);
+
+// final look: gentle colour grade, darker corners, fine film grain
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, hurt: { value: 0 }, speed: { value: 0 }, fade: { value: 0 }, sat: { value: 1.06 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, hurt, speed, fade, sat; uniform vec3 tint; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 d = vUv - 0.5; vec3 c = vec3(0.0);
+      if (speed > 0.01) { for (int i = 0; i < 8; i++) c += texture2D(tDiffuse, vUv - d * speed * float(i) * 0.008 * smoothstep(0.12, 0.6, length(d))).rgb; c /= 8.0; }
+      else c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat) * mix(vec3(1.0), tint, 1.0 - l * 0.6);
+      float v = dot(d, d);
+      c *= 1.0 - v * 0.55;
+      c = mix(c, vec3(0.55, 0.02, 0.01), hurt * smoothstep(0.08, 0.5, v));
+      c += (h(vUv + fract(time)) - 0.5) * 0.022;
+      gl_FragColor = vec4(c * (1.0 - fade), 1.0);
+    }`
+});
+export const look = grade.uniforms;
+let composer, bloom, dpr = 1, scaleNow = 1;
+export function buildPipeline() {
+  dpr = Math.min(devicePixelRatio || 1, Q.px) * scaleNow;
+  const w = Math.max(2, innerWidth), h = Math.max(2, innerHeight);
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); bloom.dispose(); }
+  const rt = new THREE.WebGLRenderTarget(w * dpr, h * dpr, { type: THREE.HalfFloatType, samples: Q.msaa });
+  composer = new EffectComposer(renderer, rt); composer.setPixelRatio(1); composer.setSize(w * dpr, h * dpr);
+  composer.addPass(new RenderPass(scene, camera));
+  const old = bloom; bloom = new UnrealBloomPass(new THREE.Vector2(w * dpr / 2, h * dpr / 2), 0.35, 0.6, 1);
+  if (old) { bloom.strength = old.strength; bloom.radius = old.radius; bloom.threshold = old.threshold; }
+  composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(grade);
+  sun.shadow.mapSize.set(Q.shadow, Q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+}
+export function setBloom(s, r, t) { bloom.strength = s; bloom.radius = r; bloom.threshold = t; }
+addEventListener('resize', () => composer && buildPipeline());
+
+// keep it smooth: drop internal resolution, then the tier, when frames run long
+let slow = 0, fast = 0;
+export function watchSpeed(dt) {
+  if (document.hidden || dt > 0.4) return;
+  if (dt > 1 / 38) { slow += dt; fast = 0; } else { slow = Math.max(0, slow - dt * 0.7); fast += dt; }
+  if (slow > 2.5) {
+    slow = 0;
+    if (scaleNow > 0.75) { scaleNow -= 0.13; buildPipeline(); }
+    else if (Q.name !== 'low') { const s = Q.name === 'high' ? 'medium' : 'low', keep = { people: Q.people, grass: Q.grass }; setQuality(s); Object.assign(Q, keep); scaleNow = 0.9; buildPipeline(); }
+  }
+}
+
+/* ---------- files ---------- */
+const scripts = new Map(); // key -> promise of ArrayBuffer
+export const progress = { done: 0, total: 0, on: null };
+const tick = n => { progress.done += n; progress.on && progress.on(progress.total ? progress.done / progress.total : 1); };
+export function raw(key, path) {
+  if (!scripts.has(path)) scripts.set(path, new Promise((res, rej) => {
+    progress.total++;
+    const s = document.createElement('script'); s.src = path; s.async = true;
+    s.onload = () => { const v = window.VU_ASSETS[key]; delete window.VU_ASSETS[key]; s.remove(); tick(1); res(v); };
+    s.onerror = () => { scripts.delete(path); tick(1); rej(new Error('Could not load ' + path)); };
+    document.head.append(s);
+  }));
+  return scripts.get(path);
+}
+export function bytes(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
+const models = new Map(), gltfLoader = new GLTFLoader();
+export function model(key, path = `assets/shared/${key}.js`) {
+  if (!models.has(path)) {
+    const p = raw(key, path).then(b => gltfLoader.parseAsync(bytes(b), '')).then(g => {
+      g.scene.updateMatrixWorld(true);
+      g.scene.traverse(o => { if (!o.isMesh) return; o.userData.keep = true; for (const m of [o.material].flat()) for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k]) m[k].anisotropy = 4; });
+      return g;
+    });
+    p.catch(() => models.delete(path)); models.set(path, p);
+  }
+  return models.get(path);
+}
+const texLoader = new THREE.TextureLoader(), texes = new Map();
+export function tex(path, { rep = 1, srgb = false } = {}) {
+  const k = path + rep;
+  if (!texes.has(k)) texes.set(k, new Promise((res, rej) => {
+    progress.total++;
+    texLoader.load(path, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; tick(1); res(t); }, undefined, () => { tick(1); texes.delete(k); rej(new Error('Could not load ' + path)); });
+  }));
+  return texes.get(k);
+}
+export async function surface(name, rep, o = {}) { // a scanned surface: colour, bumps and roughness
+  const b = o.path || `assets/tex/${name}_`, x = o.ext || ['diff.webp', 'nor.webp', 'rough.webp'];
+  const [map, normalMap, roughnessMap] = await Promise.all([tex(b + x[0], { rep, srgb: true }), tex(b + x[1], { rep }), tex(b + x[2], { rep })]);
+  const { path, ext, ...rest } = o;
+  return new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, ...rest });
+}
+
+/* ---------- sky and light ---------- */
+const pmrem = new THREE.PMREMGenerator(renderer);
+const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
+  uniforms: { map: { value: null }, gain: { value: 1 }, tint: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color() }, hazeH: { value: 0.1 }, turn: { value: 0 } },
+  vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }',
+  fragmentShader: `uniform sampler2D map; uniform float gain, hazeH, turn; uniform vec3 tint, haze; varying vec3 vD;
+    void main(){ vec3 d = normalize(vD); float u = atan(d.z, d.x) * 0.15915494 + 0.5 + turn;
+      vec2 uv = vec2(u, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+      vec2 dx = vec2(dFdx(uv.x), dFdx(uv.y)), dy = vec2(dFdy(uv.x), dFdy(uv.y)); if (abs(dx.x) > 0.5) dx.x = 0.0; if (abs(dy.x) > 0.5) dy.x = 0.0;
+      vec3 c = textureGrad(map, uv, dx, dy).rgb;
+      c = c / (1.08 - 0.96 * c) * gain * tint;            // undo the photo's highlight roll-off so the sun glows
+      c = mix(haze, c, smoothstep(-0.02, hazeH, d.y));
+      gl_FragColor = vec4(c, 1.0); }`
+}));
+skyMesh.frustumCulled = false; skyMesh.renderOrder = -10; scene.add(skyMesh);
+const skies = new Map();
+export async function setSky(name, { gain = 1, env = 1, tint = 0xffffff, haze = 0x808890, hazeH = 0.1, sunI = 3, sunC = 0xffffff, fog = 0.002, turn = 0, minEl = 0.12 } = {}) {
+  if (!skies.has(name)) skies.set(name, Promise.all([
+    tex(`assets/skies/${name}.jpg`, { srgb: true }),
+    raw('sky_' + name, `assets/skies/${name}.js`).then(b => new Promise((res, rej) => {
+      const url = URL.createObjectURL(new Blob([bytes(b)]));
+      new RGBELoader().load(url, t => { URL.revokeObjectURL(url); t.mapping = THREE.EquirectangularReflectionMapping; res(t); }, undefined, rej);
+    }))
+  ]).then(([jpg, hdr]) => {
+    const { data, width: w, height: h } = hdr.image; let best = -1, bi = 0;
+    for (let i = 0; i < w * h; i++) { const l = data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]; if (l > best) { best = l; bi = i; } } // half floats sort like numbers when positive
+    const env = pmrem.fromEquirectangular(hdr).texture; hdr.dispose();
+    return { jpg, env, u: (bi % w) / w, v: 1 - Math.floor(bi / w) / h };
+  }));
+  const s = await skies.get(name), U = skyMesh.material.uniforms;
+  U.map.value = s.jpg; U.gain.value = gain; U.tint.value.set(tint); U.haze.value.set(haze); U.hazeH.value = hazeH; U.turn.value = turn;
+  scene.environment = s.env; scene.environmentIntensity = env; scene.environmentRotation.set(0, turn * TAU, 0);
+  const a = (s.u - turn - 0.5) * TAU, el = Math.max(minEl, (s.v - 0.5) * Math.PI);
+  sunDir.set(Math.cos(el) * Math.cos(a), Math.sin(el), Math.cos(el) * Math.sin(a)).normalize();
+  sun.color.set(sunC); sun.intensity = sunI;
+  scene.fog = new THREE.FogExp2(haze, fog);
+}
+const Lx = new THREE.Vector3(), Ly = new THREE.Vector3(), P0 = new THREE.Vector3();
+export function followSun(p, size = 45) { // shadows cover the area round the player; snapped to texels so edges don't shimmer
+  const c = sun.shadow.camera;
+  if (c.right !== size) { c.left = c.bottom = -size; c.right = c.top = size; c.updateProjectionMatrix(); }
+  Lx.set(sunDir.z, 0, -sunDir.x).normalize(); Ly.crossVectors(sunDir, Lx);
+  const t = size * 2 / Q.shadow, a = Math.round(p.dot(Lx) / t) * t, b = Math.round(p.dot(Ly) / t) * t;
+  P0.copy(Lx).multiplyScalar(a).addScaledVector(Ly, b).addScaledVector(sunDir, p.dot(sunDir));
+  sun.target.position.copy(P0); sun.position.copy(P0).addScaledVector(sunDir, 160);
+}
+export { sunDir };
+
+/* ---------- mirror floor: a second view from below the ground, blurred by roughness ---------- */
+const mirror = { on: false, y: 0, cam: new THREE.PerspectiveCamera(), rt: null, mat: { value: new THREE.Matrix4() }, tex: { value: null }, amt: { value: 0 }, hide: [] };
+mirror.cam.layers.set(0); // things on layer 1 are left out of reflections
+camera.layers.enable(1); sun.shadow.camera.layers.enable(1);
+export function useMirror(y, hide) { mirror.on = y != null; mirror.y = y || 0; mirror.hide = hide || []; }
+export function reflective(mat, strength = 1) {
+  mat.onBeforeCompile = s => {
+    s.uniforms.uMir = mirror.tex; s.uniforms.uMirM = mirror.mat; s.uniforms.uMirA = mirror.amt;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uMirM; varying vec4 vMir;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvMir = uMirM * modelMatrix * vec4(transformed, 1.0);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uMir; uniform float uMirA; varying vec4 vMir;')
+      .replace('#include <opaque_fragment>', `
+        if (uMirA > 0.0) {
+          vec2 bend = (normal - nonPerturbedNormal).xy * 0.06;
+          vec2 muv = vMir.xy / vMir.w + bend; float lod = roughnessFactor * 5.0;
+          vec3 rf = textureLod(uMir, muv, lod).rgb * 0.5 + textureLod(uMir, muv + vec2(0.0, 0.004), lod + 0.7).rgb * 0.5;
+          float cosv = clamp(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0, 1.0);
+          float fr = mix(0.1, 0.95, pow(1.0 - cosv, 4.0)) * (1.0 - roughnessFactor * 0.4) * ${strength.toFixed(2)};
+          outgoingLight = mix(outgoingLight, rf, clamp(fr, 0.0, 1.0) * uMirA);
+        }
+        #include <opaque_fragment>`);
+  };
+  return mat;
+}
+const mN = new THREE.Vector3(0, 1, 0), mV = new THREE.Vector3(), mT = new THREE.Vector3(), mR = new THREE.Matrix4(), mPl = new THREE.Plane(), mC = new THREE.Vector4(), mQ = new THREE.Vector4();
+function drawMirror() {
+  mirror.amt.value = 0;
+  if (!mirror.on || !Q.mirror) return;
+  const w = Math.floor(innerWidth * dpr * Q.mirror), h = Math.floor(innerHeight * dpr * Q.mirror);
+  if (!mirror.rt || mirror.rt.width !== w || mirror.rt.height !== h) {
+    mirror.rt && mirror.rt.dispose();
+    mirror.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); mirror.tex.value = mirror.rt.texture;
+  }
+  const c = mirror.cam, y = mirror.y; camera.updateMatrixWorld();
+  mV.setFromMatrixPosition(camera.matrixWorld); if (mV.y < y) return;
+  mR.extractRotation(camera.matrixWorld); mT.set(0, 0, -1).applyMatrix4(mR).add(mV);
+  c.position.set(mV.x, 2 * y - mV.y, mV.z); c.up.set(0, 1, 0).applyMatrix4(mR); c.up.y *= -1; c.up.negate();
+  mT.y = 2 * y - mT.y; c.lookAt(mT); c.near = camera.near; c.far = camera.far; c.projectionMatrix.copy(camera.projectionMatrix); c.updateMatrixWorld();
+  mirror.mat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+  mPl.setFromNormalAndCoplanarPoint(mN, mV.set(0, y - 0.02, 0)).applyMatrix4(c.matrixWorldInverse); // cut away what is under the floor
+  mC.set(mPl.normal.x, mPl.normal.y, mPl.normal.z, mPl.constant); const e = c.projectionMatrix.elements;
+  mQ.set((Math.sign(mC.x) + e[8]) / e[0], (Math.sign(mC.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); mC.multiplyScalar(2 / mC.dot(mQ));
+  e[2] = mC.x; e[6] = mC.y; e[10] = mC.z + 1; e[14] = mC.w; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+  const vis = mirror.hide.map(o => o.visible); mirror.hide.forEach(o => { o.visible = false; });
+  const au = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(mirror.rt); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null);
+  renderer.shadowMap.autoUpdate = au; mirror.hide.forEach((o, i) => { o.visible = vis[i]; });
+  mirror.amt.value = 1;
+}
+export function draw(t) { renderer.info.reset(); look.time.value = t % 10; drawMirror(); composer.render(); }
+
+/* ---------- solid things ---------- */
+const CELL = 8;
+export class Solids {
+  constructor() { this.grid = new Map(); this.moving = []; this.bound = null; }
+  put(c, x0, x1, z0, z1) { for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) { const k = i * 4096 + j; (this.grid.get(k) || this.grid.set(k, []).get(k)).push(c); } }
+  box(x, z, w, d, y1, { ry = 0, y0 = -50 } = {}) { const c = Math.cos(ry), s = Math.sin(ry), hx = w / 2, hz = d / 2, ex = Math.abs(c) * hx + Math.abs(s) * hz + 1, ez = Math.abs(s) * hx + Math.abs(c) * hz + 1; this.put({ x, z, hx, hz, c, s, y0, y1 }, x - ex, x + ex, z - ez, z + ez); }
+  post(x, z, r, y1, y0 = -50) { this.put({ x, z, r, y0, y1 }, x - r - 1, x + r + 1, z - r - 1, z + r + 1); }
+  near(x, z) { return this.grid.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)) || []; }
+  hit(c, p, r) { // push a circle at p out of one solid; true if it touched
+    if (c.r !== undefined) { const dx = p.x - c.x, dz = p.z - c.z, rr = r + c.r, d2 = dx * dx + dz * dz; if (d2 >= rr * rr) return false; const d = Math.sqrt(d2) || 1e-4; p.x = c.x + dx / d * rr; p.z = c.z + dz / d * rr; return true; }
+    const dx = p.x - c.x, dz = p.z - c.z; let lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
+    if (Math.abs(lx) > c.hx + r || Math.abs(lz) > c.hz + r) return false;
+    const nx = clamp(lx, -c.hx, c.hx), nz = clamp(lz, -c.hz, c.hz), ex = lx - nx, ez = lz - nz, d2 = ex * ex + ez * ez;
+    if (d2 >= r * r) return false;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); lx = nx + ex / d * r; lz = nz + ez / d * r; }
+    else if (c.hx - Math.abs(lx) < c.hz - Math.abs(lz)) lx = Math.sign(lx || 1) * (c.hx + r); else lz = Math.sign(lz || 1) * (c.hz + r);
+    p.x = c.x + lx * c.c + lz * c.s; p.z = c.z - lx * c.s + lz * c.c; return true;
+  }
+  collide(p, r, self) {
+    let any = false;
+    for (let pass = 0; pass < 2; pass++) for (const c of this.near(p.x, p.z)) if (p.y < c.y1 - 0.35 && p.y + 1.6 > c.y0) any = this.hit(c, p, r) || any;
+    for (const m of this.moving) if (m !== self && Math.abs(m.y - p.y) < 1.7) any = this.hit(m, p, r) || any;
+    if (this.bound) any = this.bound(p, r) || any;
+    return any;
+  }
+  blocked(p, r = 0.05) { for (const c of this.near(p.x, p.z)) { if (p.y > c.y1 || p.y < c.y0) continue; T0.copy(p); if (this.hit(c, T0, r)) return true; } return false; }
+  top(x, z, y, ground) { let h = ground; for (const c of this.near(x, z)) { if (c.y1 > y + 0.45 || c.y1 <= h) continue; T0.set(x, 0, z); if (this.hit(c, T0, 0.02)) h = c.y1; } return h; }
+}
+const T0 = new THREE.Vector3();

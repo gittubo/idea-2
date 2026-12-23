@@ -1,5 +1,32 @@
 # Aethra prototype
 
+## The game (start here)
+
+`game.html` is the single game. It replaces the separate world pages, which stay here for reference.
+
+- **The Core**: the Arrival Plaza from the concept art. Safe zone with people to talk to, an upgrade station, a dance floor and three open World Gates.
+- **Veladara**: find five relics. **Velocity**: two laps against three rivals. **Oblivion**: three waves of machines, then the Warden.
+- Finished tasks pay Shards, which buy ranks for powers and the car. Shards are earned only: they cannot be bought, transferred or cashed out. Progress is kept in the browser (`vu-game-v1`).
+- It is single player. Everyone you meet is a computer character.
+
+| File | What it does |
+| --- | --- |
+| `game/engine.js` | Renderer, sky and light, mirror floors, quality tiers, solid objects |
+| `game/people.js` | Realistic people, motion capture, crowds |
+| `game/kit.js` | Buildings, terrain, grass, gates, particles |
+| `game/core.js`, `veladara.js`, `velocity.js`, `oblivion.js` | The four places |
+| `game/main.js`, `sound.js` | Player, camera, controls, HUD, saving, sound |
+
+To run it, serve this folder (`npx serve aethra`) and open `/game.html`. Models are stored as base64 `.js` files because the hosting page does not accept `.glb`.
+
+### Credits for the game
+
+- People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced.
+- Race car: [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), (c) 2024 Darmstadt Graphics Group GmbH, model and textures by Eric Chadwick, CC BY 4.0. Simplified, repainted, logos removed.
+- Rocks, trees, ferns, fort, ground surfaces and skies: [Poly Haven](https://polyhaven.com), CC0.
+- Globe map: [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0.
+- Font: Exo 2, SIL Open Font License (`assets/fonts/exo-2-OFL.txt`). Rendering: three.js, MIT.
+
 A playable browser prototype of Aethra, a shared virtual universe with face-scanned avatars, street racing and elemental powers. This folder is separate from the Northpine marketing files in the rest of the repo.
 
 The browser version tests gameplay. The realistic product (photoreal city, MetaHuman faces from a phone scan) is planned in Unreal Engine 5; see the design document and `../aethra-unreal/`.
