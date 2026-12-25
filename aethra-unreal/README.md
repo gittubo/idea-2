@@ -37,6 +37,8 @@ This is the start of the realistic version of Aethra: a photoreal city and lifel
 This is where the GTA-level look comes from. The browser prototype can't reach it; Unreal with Lumen, Nanite, scanned assets and MetaHumans can. Menu names below may differ slightly in 5.8; Epic's MetaHuman and Fab documentation has the exact current steps.
 
 **1. Your player as a MetaHuman (photoreal, from a face scan)**
+
+First time? Follow the step-by-step guide in [METAHUMAN.md](METAHUMAN.md).
 1. Enable the **MetaHuman** plugins (Edit → Plugins, search "MetaHuman"), then restart the editor.
 2. Create a MetaHuman in the editor's **MetaHuman Creator**. To use a real face, start from a **MetaHuman Identity**: either a short video of your face filmed on a phone (MetaHuman Animator), or a 3D scan of your head (Mesh to MetaHuman). Then pick hair, skin, body type and clothing.
 3. Make `BP_AethraPlayer` from `AAethraCharacter`. Set its **Mesh** to the MetaHuman's body mesh and its Anim Class to a locomotion Animation Blueprint retargeted to the MetaHuman skeleton (UE5's IK Retargeter does this from the Third Person mannequin). Add the MetaHuman's face, hair and clothing parts as child components of the mesh, the same way the MetaHuman's own Blueprint has them, so the face follows the body.
