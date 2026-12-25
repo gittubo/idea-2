@@ -11,19 +11,22 @@
 
 | File | What it does |
 | --- | --- |
-| `game/engine.js` | Renderer, sky and light, mirror floors, quality tiers, solid objects |
-| `game/people.js` | Realistic people, motion capture, crowds |
+| `game/engine.js` | Renderer, sky and light, mirror floors, corner and contact shadows, focus blur, quality tiers, solid objects |
+| `game/people.js` | Realistic people, motion blending, foot placement, blinking and talking, crowds |
 | `game/kit.js` | Buildings, terrain, grass, gates, particles |
 | `game/core.js`, `veladara.js`, `velocity.js`, `oblivion.js` | The four places |
 | `game/main.js`, `sound.js` | Player, camera, controls, HUD, saving, sound |
+
+On foot: WASD to move, Shift to sprint, hold X to walk, Space to jump. The full list is in the pause menu.
 
 To run it, serve this folder (`npx serve aethra`) and open `/game.html`. Models are stored as base64 `.js` files because the hosting page does not accept `.glb`.
 
 ### Credits for the game
 
-- People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced.
+- People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced. `hd*.js` are the sharper copies used for the player, `p*.js` the lighter ones for the crowd.
+- Jumps and some other motion: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. Retargeted.
 - Race car: [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), (c) 2024 Darmstadt Graphics Group GmbH, model and textures by Eric Chadwick, CC BY 4.0. Simplified, repainted, logos removed.
-- Rocks, trees, ferns, fort, ground surfaces and skies: [Poly Haven](https://polyhaven.com), CC0.
+- Rocks, trees, ferns, fort, cafe tables, planters, coffee cart, ground surfaces and skies: [Poly Haven](https://polyhaven.com), CC0.
 - Globe map: [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0.
 - Font: Exo 2, SIL Open Font License (`assets/fonts/exo-2-OFL.txt`). Rendering: three.js, MIT.
 

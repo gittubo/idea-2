@@ -1,7 +1,7 @@
 // Velocity: a wet city circuit at night. Two laps against three rivals.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TAU, clamp, damp, lerp, angDiff, rand, Q, Solids, model, surface, setSky, setBloom, look, reflective, useMirror, hemi } from './engine.js';
+import { TAU, clamp, damp, lerp, angDiff, rand, Q, Solids, model, surface, setSky, setBloom, look, reflective, useMirror, hemi, renderer, scene } from './engine.js';
 import { audience, loadPerson } from './people.js';
 import { Batch, boxG, taper, sweep, hull, glow, facade, sign, gate, scatter, seeded, Sparks, dispose, dot } from './kit.js';
 
@@ -11,16 +11,16 @@ const PAINT = [0xb3121d, 0x1e5bd8, 0xe8e9ec, 0xe0a010];
 
 export async function buildVelocity(G) {
   const root = new THREE.Group(), solids = new Solids(), R = seeded(21), things = [], rr = (a, b) => a + R() * (b - a);
-  const [folk, paving, tar, carG] = await Promise.all([Promise.all(Array.from({ length: 8 }, (_, i) => loadPerson(i))), surface('concrete_tiles_02', 160, { color: 0x4d5364, roughness: 0.7, metalness: 0.1, envMapIntensity: 0.6 }), surface('asphalt_track', 1, { color: 0x8f949f, roughness: 0.62, metalness: 0.05, normalScale: new THREE.Vector2(0.7, 0.7) }), model('car')]);
+  const [folk, paving, tar, carG] = await Promise.all([Promise.all(Array.from({ length: 8 }, (_, i) => loadPerson(i))), surface('concrete_tiles_02', 160, { color: 0x4d5364, roughness: 0.7, metalness: 0.1, envMapIntensity: 0.6 }), surface('asphalt_track', 1, { color: 0x8f949f, roughness: 0.78, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1) }), model('car')]);
   await setSky('night', { gain: 0.2, env: 0.7, tint: 0xd8d4ea, haze: 0x2a2c44, hazeH: 0.22, sunI: 1.1, sunC: 0xa9c4ff, fog: 0.0021, minEl: 0.5, turn: 0.1 });
-  setBloom(0.5, 0.7, 1.0); look.tint.value.set(0.9, 0.98, 1.16); look.sat.value = 1.12; hemi.color.set(0x5f7fc0); hemi.groundColor.set(0x1a1626); hemi.intensity = 0.5;
+  setBloom(0.32, 0.6, 1.5); look.tint.value.set(0.9, 0.98, 1.16); look.sat.value = 1.02; hemi.color.set(0x5f7fc0); hemi.groundColor.set(0x1a1626); hemi.intensity = 0.5;
   const curve = new THREE.CatmullRomCurve3(PTS.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal'); curve.arcLengthDivisions = 2400; const len = curve.getLength(), N = 800, P = [], Tn = [];
   for (let i = 0; i < N; i++) { P.push(curve.getPointAt(i / N)); Tn.push(curve.getTangentAt(i / N)); }
   const turn = P.map((_, i) => { const a = Tn[(i + N - 8) % N], b = Tn[(i + 10) % N]; return angDiff(Math.atan2(a.x, a.z), Math.atan2(b.x, b.z)) / (18 * len / N); }); // curvature
   // nearest place on the track, searched round the last known one
   const locate = (x, z, i0) => { let best = 1e9, bi = 0; if (i0 == null) { for (let i = 0; i < N; i += 2) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < best) { best = d; bi = i; } } } else for (let k = -14; k <= 14; k++) { const i = (i0 + k + N) % N, d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < best) { best = d; bi = i; } } const t = Tn[bi], dx = x - P[bi].x, dz = z - P[bi].z; return { i: bi, side: dx * t.z - dz * t.x, along: dx * t.x + dz * t.z }; };
 
-  const steel = hull(0x8a93a6), dark = hull(0x2d3340), red = glow(0xff2f4a, 3), blue = glow(0x3fa0ff, 3), warm = glow(0xffc27a, 3), white = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, roughness: 0.5 }), wins = [4, 5, 6].map(s => facade({ seed: s, lit: 0.42, warm: 0.4, cols: 8 + s, power: 1.5 })); for (const m of [steel, dark, ...wins]) m.side = THREE.DoubleSide;
+  const steel = hull(0x8a93a6), dark = hull(0x2d3340), red = glow(0xff2f4a, 3), blue = glow(0x3fa0ff, 3), warm = glow(0xffc27a, 3), white = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, roughness: 0.5 }), wins = [4, 5, 6].map(s => facade({ seed: s, lit: 0.42, warm: 0.4, cols: 8 + s, power: 1.4, wall: ['#5a5652', '#6e655b', '#454b54'][s - 4] })); for (const m of [steel, dark, ...wins]) m.side = THREE.DoubleSide;
   const B = new Batch(), Far = new Batch(), L = new Batch();
   const rg = sweep(curve, N, [[-W - 2.4, 0.005], [-W, 0.01], [0, 0.03], [W, 0.01], [W + 2.4, 0.005]], 1, true), u = rg.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getY(i) / 5, u.getX(i) / 5);
   tar.side = THREE.DoubleSide; const road = new THREE.Mesh(rg, reflective(tar, 0.85)); road.receiveShadow = true; root.add(road);
@@ -48,14 +48,22 @@ export async function buildVelocity(G) {
   const built = (() => { // merge the body by material, keep the four wheels separate
     const by = new Map(), wheels = {}; carG.scene.traverse(o => { if (!o.isMesh) return; let w = null, p = o; while (p) { if (/^Wheel/.test(p.name)) w = p; p = p.parent; } const g = o.geometry.clone(); for (const k in g.attributes) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); const flat = (g.index ? g.toNonIndexed() : g).applyMatrix4(o.matrixWorld); const key = w ? w.name : 'body'; if (w) { const e = w.matrixWorld.elements; wheels[key] ||= { at: new THREE.Vector3(e[12], e[13], e[14]) }; } const kk = key + '|' + o.material.name; (by.get(kk) || by.set(kk, { key, mat: o.material, g: [] }).get(kk)).g.push(flat); });
     const box = new THREE.Box3().setFromObject(carG.scene); return { parts: [...by.values()].map(b => ({ key: b.key, mat: b.mat, geo: mergeGeometries(b.g.map(g => { for (const a of ['position', 'normal', 'uv']) if (g.attributes[a].isInterleavedBufferAttribute || !(g.attributes[a].array instanceof Float32Array)) { const s = g.attributes[a], f = new Float32Array(s.count * s.itemSize); for (let i = 0; i < s.count; i++) for (let j = 0; j < s.itemSize; j++) f[i * s.itemSize + j] = s.getComponent(i, j); g.setAttribute(a, new THREE.BufferAttribute(f, s.itemSize)); } return g; })) })), wheels, box }; })();
+  for (const k in built.wheels) if (/Front/.test(k)) { // the model was built with its front wheels turned: straighten them so they roll true
+    const { at } = built.wheels[k], mine = built.parts.filter(p => p.key === k), wide = a => { let m = 0; const c = Math.cos(a), s = Math.sin(a); for (const p of mine) { const q = p.geo.attributes.position; for (let i = 0; i < q.count; i += 3) m = Math.max(m, Math.abs((q.getX(i) - at.x) * c + (q.getZ(i) - at.z) * s)); } return m; }; let best = 0, w = 1e9; for (let a = -0.8; a <= 0.8; a += 0.01) { const v = wide(a); if (v < w) { w = v; best = a; } }
+    for (const p of mine) p.geo.translate(-at.x, -at.y, -at.z).rotateY(best).translate(at.x, at.y, at.z);
+  }
   const nose = (() => { let z = 0; carG.scene.traverse(o => { if (/Headlights/.test(o.name)) z = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).z; }); return Math.sign(z) || 1; })();
-  const blobM = new THREE.MeshBasicMaterial({ map: dot(), color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false });
+  const shade = document.createElement('canvas'); shade.width = 128; shade.height = 256; { const g = shade.getContext('2d'); g.shadowColor = '#000'; g.shadowOffsetX = 500; g.fillStyle = '#000'; g.shadowBlur = 26; g.fillRect(30 - 500, 34, 68, 188); g.shadowBlur = 9; for (const [x, y] of [[33, 51], [87, 51], [33, 188], [87, 188]]) for (let k = 0; k < 2; k++) g.fillRect(x - 500, y, 9, 20); }
+  const blobM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shade), color: 0x000000, transparent: true, opacity: 0.95, depthWrite: false });
+  // car paint: metal flakes under a hard clear coat, with its own live view of the street around it
+  const room = new THREE.WebGLCubeRenderTarget(Q.name === 'high' ? 256 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), eye6 = new THREE.CubeCamera(0.5, 700, room), shiny = []; eye6.children.forEach(c => c.layers.set(0)); root.add(eye6); let face = 0;
+  const paint = color => { const m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.62, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.5 }); m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFl = position;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFl; vec3 fh(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ float k = clamp(1.0 - length(fwidth(vFl)) * 260.0, 0.0, 1.0); normal = normalize(normal + (fh(floor(vFl * 900.0)) - 0.5) * 0.22 * k); }'); }; m.customProgramCacheKey = () => 'paint'; return m; };
   class Car {
     constructor(i, slot) {
-      this.i = i; this.g = new THREE.Group(); this.tilt = new THREE.Group(); this.g.add(this.tilt); this.wheels = []; const flip = new THREE.Group(); flip.rotation.y = nose > 0 ? 0 : Math.PI; this.tilt.add(flip); const groups = {};
+      this.i = i; this.g = new THREE.Group(); this.tilt = new THREE.Group(); this.g.add(this.tilt); this.wheels = []; const flip = new THREE.Group(); flip.rotation.y = nose > 0 ? 0 : Math.PI; this.tilt.add(flip); this.shell = new THREE.Group(); flip.add(this.shell); const groups = {};
       for (const k in built.wheels) { const s = new THREE.Group(), r = new THREE.Group(); s.position.copy(built.wheels[k].at); s.add(r); flip.add(s); groups[k] = r; this.wheels.push({ s, r, front: /Front/.test(k) }); }
-      for (const p of built.parts) { let m = p.mat; const n = m.name; if (/^Paint 1/.test(n)) { m = new THREE.MeshPhysicalMaterial({ color: PAINT[i], metalness: 0.55, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04 }); } else if (/^Paint 2/.test(n)) m = new THREE.MeshPhysicalMaterial({ color: 0x11141b, metalness: 0.6, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 }); else if (/Glass/.test(n)) m = new THREE.MeshPhysicalMaterial({ color: 0x0a0f18, metalness: 0.2, roughness: 0.03, transparent: true, opacity: 0.72 }); else if (/Brakelight/.test(n)) m = this.brake = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.12, 0.08) }); else if (/Headlight/.test(n)) m = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5.4, 6.4) }); const me = new THREE.Mesh(p.geo, m); me.castShadow = !/Glass|light/i.test(n); me.receiveShadow = true; if (p.key === 'body') flip.add(me); else { me.position.copy(built.wheels[p.key].at).negate(); groups[p.key].add(me); } }
-      const y = built.box.min.y; flip.position.y = -y; const b = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 6.4).rotateX(-Math.PI / 2), blobM); b.position.y = 0.05; b.layers.set(1); this.g.add(b);
+      for (const p of built.parts) { let m = p.mat; const n = m.name; if (/^Paint 1/.test(n)) { m = paint(PAINT[i]); } else if (/^Paint 2/.test(n)) m = new THREE.MeshPhysicalMaterial({ color: 0x11141b, metalness: 0.6, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 }); else if (/Glass/.test(n)) m = new THREE.MeshPhysicalMaterial({ color: 0x0a0f18, metalness: 0.2, roughness: 0.03, transparent: true, opacity: 0.72 }); else if (/Brakelight/.test(n)) m = this.brake = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.12, 0.08) }); else if (/Headlight/.test(n)) m = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.8, 3.2) }); const me = new THREE.Mesh(p.geo, m); me.castShadow = !/Glass|light/i.test(n); if (m.isMeshStandardMaterial && Q.name !== 'low') { m = m === p.mat ? m.clone() : m; me.material = m; shiny.push(m); } me.receiveShadow = true; if (p.key === 'body') this.shell.add(me); else { me.position.copy(built.wheels[p.key].at).negate(); groups[p.key].add(me); } }
+      const y = built.box.min.y; flip.position.y = -y; const b = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 6.2).rotateX(-Math.PI / 2), blobM); b.position.y = 0.05; b.layers.set(1); this.g.add(b);
       this.pos = this.g.position; this.v = 0; this.vx = 0; this.steer = 0; this.yaw = 0; this.i0 = null; this.lap = 0; this.prog = 0; this.done = 0; this.boost = 1; this.side0 = [-3.4, 3.4, -3.4, 3.4][slot]; this.place(slot); root.add(this.g);
     }
     place(slot) { const i = N - 7 - slot * 5, p = P[i], t = Tn[i]; this.pos.set(p.x + t.z * this.side0, 0, p.z - t.x * this.side0); this.yaw = Math.atan2(t.x, t.z); this.i0 = i; this.prog = i - N; this.lap = 0; this.v = this.vx = 0; this.done = 0; this.boost = 1; this.g.rotation.y = this.yaw; }
@@ -69,7 +77,10 @@ export async function buildVelocity(G) {
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw); this.pos.x += (s * this.v + c * this.vx) * dt; this.pos.z += (c * this.v - s * this.vx) * dt;
       const l = locate(this.pos.x, this.pos.z, this.i0); let d = l.i - this.i0; if (d > N / 2) d -= N; if (d < -N / 2) d += N; this.prog += d; this.i0 = l.i; this.side = l.side; const lim = W + 1.55; this.hitWall = 0;
       if (Math.abs(l.side) > lim) { const t = Tn[l.i], sg = Math.sign(l.side), over = Math.abs(l.side) - lim; this.pos.x -= t.z * sg * over; this.pos.z += t.x * sg * over; const face = angDiff(this.yaw, Math.atan2(t.x, t.z) + (this.v < 0 ? Math.PI : 0)); this.hitWall = Math.min(1, Math.abs(Math.sin(face)) * Math.abs(this.v) / 25); this.yaw += clamp(face, -0.5, 0.5) * Math.min(1, dt * 7); this.v *= 1 - Math.min(0.9, (0.25 + Math.abs(Math.sin(face)) * 3) * dt * 2.4); this.vx *= 0.6; }
-      this.g.rotation.y = this.yaw; this.roll = damp(this.roll || 0, clamp(-w * this.v * 0.0016, -0.05, 0.05), 6, dt); this.tilt.rotation.z = this.roll; this.tilt.rotation.x = damp(this.tilt.rotation.x, this.bo ? -0.018 : 0, 4, dt);
+      this.g.rotation.y = this.yaw; // springs: the body squats under power, dives under braking, rolls in bends and shivers over the road
+      const ac = dt ? clamp((this.v - (this.v0 ?? this.v)) / dt, -40, 30) : 0; this.v0 = this.v; const sp = this.sp ||= { r: 0, rv: 0, p: 0, pv: 0, y: 0, yv: 0 }, h = Math.min(dt, 0.03), bump = (Math.sin(this.prog * 2.1) + Math.sin(this.prog * 5.3 + 1)) * Math.min(1, Math.abs(this.v) / 40);
+      sp.rv += ((clamp(-w * this.v * 0.0021, -0.075, 0.075) - sp.r) * 90 - sp.rv * 11) * h; sp.r += sp.rv * h; sp.pv += ((clamp(-ac * 0.0014, -0.03, 0.045) - sp.p) * 80 - sp.pv * 9) * h; sp.p += sp.pv * h; sp.yv += ((bump * 0.012 - sp.y) * 160 - sp.yv * 10) * h; sp.y += sp.yv * h;
+      this.shell.rotation.set((nose > 0 ? 1 : -1) * sp.p, 0, (nose > 0 ? 1 : -1) * sp.r); this.shell.position.y = sp.y;
       for (const k of this.wheels) { k.r.rotation.x += (nose > 0 ? 1 : -1) * this.v / 0.36 * dt; if (k.front) k.s.rotation.y = this.steer * 0.42; }
     }
     ai(dt, player, skill) {
@@ -78,7 +89,13 @@ export async function buildVelocity(G) {
     }
   }
   const cars = [new Car(0, 3), new Car(1, 0), new Car(2, 1), new Car(3, 2)], me = cars[0], names = ['You', 'Kofi', 'Mei', 'Viktor'], sparks = new Sparks(root, 700);
-  const spot = new THREE.SpotLight(0xdfe9ff, 900, 75, 0.5, 0.6, 1.6); me.g.add(spot, spot.target); spot.position.set(0, 0.9, 1.4); spot.target.position.set(0, 0, 22);
+  const spot = new THREE.SpotLight(0xdfe9ff, 260, 75, 0.5, 0.6, 1.6); me.g.add(spot, spot.target); spot.position.set(0, 0.9, 1.4); spot.target.position.set(0, 0, 22);
+  // real light from the nearest street lamps, carried along with you
+  const posts = []; for (let i = 0; i < N; i += 16) { const p = P[i], t = Tn[i], s = i >> 4 & 1 ? 1 : -1; posts.push({ x: p.x + t.z * s * 5.6, z: p.z - t.x * s * 5.6, c: i % 64 < 32 ? 0xffc890 : 0x9cc8ff }); }
+  const lamps = Array.from({ length: Q.name === 'low' ? 1 : 3 }, () => { const l = new THREE.PointLight(0xffffff, 0, 26, 1.6); l.position.y = 8; root.add(l); return l; });
+  const lampLight = () => { const o = posts.map(p => [Math.hypot(p.x - me.pos.x - Math.sin(me.yaw) * 5, p.z - me.pos.z - Math.cos(me.yaw) * 5), p]).sort((a, b) => a[0] - b[0]); const lim = o[lamps.length][0]; lamps.forEach((l, i) => { const [d, p] = o[i]; l.position.x = p.x; l.position.z = p.z; l.color.set(p.c); l.intensity = 170 * clamp((lim - d) / 8, 0, 1); }); };
+  const reflect = all => { if (Q.name === 'low') return; eye6.position.set(me.pos.x, 1.1, me.pos.z); eye6.updateMatrixWorld(); if (eye6.coordinateSystem !== renderer.coordinateSystem) { eye6.coordinateSystem = renderer.coordinateSystem; eye6.updateCoordinateSystem(); } const au = renderer.shadowMap.autoUpdate, tm = renderer.toneMapping; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.NoToneMapping; me.g.visible = false;
+    for (let k = 0; k < (all ? 6 : 1); k++) { room.texture.generateMipmaps = face === 5; renderer.setRenderTarget(room, face); renderer.clear(); renderer.render(scene, eye6.children[face]); if (face === 5) room.texture.needsPMREMUpdate = true; face = (face + 1) % 6; } renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = au; renderer.toneMapping = tm; me.g.visible = true; for (const m of shiny) if (m.envMap !== room.texture) { m.envMap = room.texture; m.needsUpdate = true; } };
   const st = { phase: 'grid', count: 3.99, time: 0, best: null, place: 4, stake: 0 }; let order = [], over = null;
   const rank = () => { order = [...cars].sort((a, b) => (b.done ? 1e6 - b.done : b.prog) - (a.done ? 1e6 - a.done : a.prog)); st.place = order.indexOf(me) + 1; };
   G.goal('Win the race', () => st.phase === 'grid' ? 'Get ready' : `Lap ${clamp(Math.floor(me.prog / N) + 1, 1, LAPS)} of ${LAPS} · Position ${st.place} of 4`);
@@ -88,6 +105,7 @@ export async function buildVelocity(G) {
     start(stake) { st.stake = stake; st.phase = 'count'; st.count = 3.99; },
     restart() { cars.forEach((c, i) => c.place([3, 0, 1, 2][i])); st.phase = 'grid'; st.time = 0; over = null; },
     drive(dt, inp, power) {
+      lampLight(); reflect(!shiny.lit); shiny.lit = true;
       if (st.phase === 'count') { const n = Math.floor(st.count); st.count -= dt; if (Math.floor(st.count) !== n) G.sound(st.count < 1 ? 'go' : 'beep'); G.count(st.count > 0 ? Math.ceil(st.count - 0.99) || 'GO' : null); if (st.count < 0.99) st.phase = 'race'; }
       const live = st.phase === 'race' || st.phase === 'done'; if (st.phase === 'race' && st.count > -1) { st.count -= dt; if (st.count <= 0) G.count(null); }
       if (live) { if (!me.done) { st.time += dt; me.drive(dt, inp.gas, inp.steer, inp.brake, inp.boost, power); } else me.ai(dt, me, 0.6); cars.slice(1).forEach((c, k) => c.ai(dt, me, c.done ? 0.6 : [0.97, 0.93, 0.89][k])); } else for (const w of me.wheels) if (w.front) w.s.rotation.y = damp(w.s.rotation.y, inp.steer * 0.42, 8, dt);
@@ -97,6 +115,6 @@ export async function buildVelocity(G) {
       if (st.phase === 'race' || st.phase === 'count' || !order.length) rank(); if (me.done && !over) { rank(); st.phase = 'done'; over = { place: st.place, time: me.done, stake: st.stake }; G.raceOver(over); }
       if (me.brake) { const b = inp.brake || inp.gas < 0; me.brake.color.setRGB(b ? 11 : 4, b ? 0.3 : 0.1, b ? 0.2 : 0.07); }
     },
-    update() {}, dispose() { useMirror(null); dispose(root); }, names
+    update() {}, dispose() { useMirror(null); room.dispose(); for (const m of shiny) m.dispose(); dispose(root); }, names
   };
 }

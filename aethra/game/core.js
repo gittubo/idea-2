@@ -15,16 +15,17 @@ export async function buildCore(G) {
   const root = new THREE.Group(), solids = new Solids(), R = seeded(11), things = [];
   const img = p => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = p; });
   const need = Math.min(CAST.length, Q.name === 'low' ? 5 : Q.name === 'medium' ? 8 : CAST.length);
-  const [floorM, tree, docks, gatesArt, earth, folk] = await Promise.all([
+  const [floorM, tree, docks, gatesArt, earth, folk, cafe, planter, cart] = await Promise.all([
     surface('granite_tile', 1, { color: 0x3b404c, metalness: 0, roughness: 0.85, envMapIntensity: 0.3 }), model('tree_mid'), img('world/space-docks.jpg'), img('world/world-gates.jpg'),
-    tex('planets/2k_earth_daymap.jpg'), Promise.all(Array.from({ length: need }, (_, i) => loadPerson(i)))
+    tex('planets/2k_earth_daymap.jpg'), Promise.all(Array.from({ length: need }, (_, i) => loadPerson(i))),
+    model('cafe'), model('planter'), model('cart')
   ]);
   await setSky('dusk', { gain: 0.46, env: 0.66, haze: 0x4e4f66, hazeH: 0.05, sunI: 1.5, sunC: 0xffb27a, fog: 0.0013, turn: 0.36, minEl: 0.2 });
-  setBloom(0.28, 0.65, 1.15); look.tint.value.set(0.95, 0.98, 1.1); look.sat.value = 1.1; hemi.color.set(0x8fa6d8); hemi.groundColor.set(0x2a2430); hemi.intensity = 0.55;
+  setBloom(0.28, 0.65, 1.15); look.tint.value.set(0.95, 0.98, 1.1); look.sat.value = 1.0; hemi.color.set(0x8fa6d8); hemi.groundColor.set(0x2a2430); hemi.intensity = 0.55;
 
   const steel = hull(0x8d96a8), dark = hull(0x3a4150), pale = hull(0xc3cad6, { metalness: 0.55 }), blue = glow(0x4fa8ff, 3.2), warm = glow(0xffb870, 2.6), violet = glow(0x9a5cff, 3), glass = new THREE.MeshStandardMaterial({ color: 0x9fc4ff, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
   for (const m of [steel, dark, pale]) m.side = THREE.DoubleSide;
-  const wins = [1, 2, 3].map(s => facade({ seed: s, lit: [0.5, 0.36, 0.42][s - 1], warm: [0.7, 0.45, 0.6][s - 1], cols: [10, 14, 8][s - 1] })); wins.forEach(m => { m.side = THREE.DoubleSide; });
+  const wins = [1, 2, 3].map(s => facade({ seed: s, lit: [0.5, 0.36, 0.42][s - 1], warm: [0.7, 0.45, 0.6][s - 1], cols: [10, 14, 8][s - 1], wall: ['#5d5a57', '#7a6f62', '#4a5058'][s - 1] })); wins.forEach(m => { m.side = THREE.DoubleSide; });
   const shops = [shopfront(5, 210), shopfront(9, 285)]; shops.forEach(m => { m.side = THREE.DoubleSide; });
   const B = new Batch(), Far = new Batch();
 
@@ -103,11 +104,16 @@ export async function buildCore(G) {
     const s = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.7), sign([g.name.toUpperCase(), [g.sub, 0.55]], { w: 5.6, h: 1.7, color: '#' + new THREE.Color(g.color).lerp(new THREE.Color(0xffffff), 0.35).getHexString() })); const [sx, sz] = at(a, 46); s.position.set(sx, 11.3, sz); s.rotation.y = a + Math.PI; root.add(s); { const [bx, bz] = at(a, 46.3); B.add(dark, boxG(6, 2, 0.4), bx, 11.3, bz, a); B.add(steel, boxG(1.2, 1.6, 0.8), bx, 9.9, bz, a); }
     const c = Math.cos(a), sn = Math.sin(a); for (const k of [-1, 1]) solids.box(x + c * 5 * k, z - sn * 5 * k, 1.7, 3.2, 9, { ry: a }); gateList.push({ id, x, z }); things.push({ x, z, r: 5, label: `Enter ${g.name}`, fn: () => G.gate(id) }); }
 
+  /* street life outside the shops: cafe tables, planters, a coffee cart */
+  { const party = at(-1.5, 40), free = (x, z, r) => !gateList.some(g => Math.hypot(g.x - x, g.z - z) < 7 + r) && !spots.some(([a, b]) => Math.hypot(a - x, b - z) < 3.4 + r) && Math.hypot(party[0] - x, party[1] - z) > 12 + r, tables = [], pots = [];
+    for (const s of [-1, 1]) for (let k = 0; k < 13; k++) { const a = s * (1.06 + k * 0.105), [x, z] = at(a, 55.2 + (k % 2) * 0.9); if (k % 3 === 2 ? free(x, z, 0) : free(x, z, 0.8)) { if (k % 3 === 2) { const [u, v] = at(a, 57); pots.push({ x: u, z: v, ry: a, s: 1.35 }); solids.box(u, v, 1.7, 0.65, 0.8, { ry: a }); } else { tables.push({ x, z, ry: a + 1.2 + R() * 1.4, s: 1.06 }); solids.post(x, z, 0.75, 0.8); } } }
+    scatter(root, cafe, tables); scatter(root, planter, pots); for (const a of [1.28, -1.9]) { const [x, z] = at(a, 50.5); if (free(x, z, 1.2)) { scatter(root, cart, [{ x, z, ry: a + 0.35, s: 1.1 }]); solids.box(x, z, 2.5, 1.2, 1.9, { ry: a + 0.35 }); } } }
+
   /* party corner */
   const [px, pz] = at(-1.5, 40), tiles = new THREE.InstancedMesh(boxG(1.44, 0.1, 1.44), new THREE.MeshBasicMaterial(), 64), tm = new THREE.Matrix4(), tc = new THREE.Color(); for (let i = 0; i < 64; i++) tiles.setMatrixAt(i, tm.makeTranslation(px + (i % 8 - 3.5) * 1.5, 0.04, pz + ((i >> 3) - 3.5) * 1.5)); for (let i = 0; i < 64; i++) tiles.setColorAt(i, tc.set(0)); root.add(tiles);
   B.add(dark, boxG(3.6, 1.15, 1.1), px - 8.4, 0.58, pz, Math.PI / 2); B.add(violet, boxG(3.4, 0.08, 0.06), px - 7.83, 0.95, pz, Math.PI / 2); B.add(blue, boxG(3.4, 0.08, 0.06), px - 7.83, 0.35, pz, Math.PI / 2); solids.box(px - 8.4, pz, 1.2, 3.8, 1.3); for (const s of [-1, 1]) { B.add(dark, boxG(1.2, 2.6, 1.2), px - 8.2, 1.3, pz + s * 3.6); for (const y of [0.8, 1.9]) B.add(dark, new THREE.CylinderGeometry(0.42, 0.42, 0.08, 24), px - 7.58, y, pz + s * 3.6, 0, 0, Math.PI / 2); solids.box(px - 8.2, pz + s * 3.6, 1.3, 1.3, 3); }
   const pl = [new THREE.PointLight(0xff3da8, 60, 22, 1.8), new THREE.PointLight(0x3da8ff, 60, 22, 1.8)]; pl.forEach((l, i) => { l.position.set(px - 3 + i * 5, 5, pz + (i ? 4 : -4)); root.add(l); });
-  const doorL = new THREE.PointLight(0x8a5cff, 420, 48, 1.7); doorL.position.set(0, 7, -46); root.add(doorL);
+  const doorL = new THREE.PointLight(0xa58cff, 170, 48, 1.7); doorL.position.set(0, 7, -46); root.add(doorL);
 
   /* station where Shards become power */
   const [ux, uz] = at(-0.42, 25); B.add(dark, taper(2.6, 1, 2.1, 0.7, 1.05), ux, 0, uz, -0.42); B.add(blue, boxG(2.2, 0.05, 0.05), ux - 0, 0.2, uz - 0.52, -0.42); solids.box(ux, uz, 2.6, 1.1, 1.4, { ry: -0.42 }); const us = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.3), sign(['UPGRADES', ['Powers and car', 0.55]], { w: 2.4, h: 1.3, bg: 'rgba(8,30,70,.8)' })); us.position.set(ux, 1.95, uz); us.rotation.y = 0.4; root.add(us); const ub = us.clone(); ub.rotation.y += Math.PI; root.add(ub); things.push({ x: ux, z: uz, r: 2.8, label: 'Open upgrades', fn: () => G.upgrades() });

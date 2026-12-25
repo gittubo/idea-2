@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,7 +29,7 @@ export function setQuality(name) { Object.assign(Q, TIERS[name], { name }); }
 
 /* ---------- renderer ---------- */
 export const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.25; // bright lights fade to white as they do on film
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.info.autoReset = false;
@@ -52,7 +53,7 @@ const grade = new ShaderPass({
       if (speed > 0.01) { for (int i = 0; i < 8; i++) c += texture2D(tDiffuse, vUv - d * speed * float(i) * 0.008 * smoothstep(0.12, 0.6, length(d))).rgb; c /= 8.0; }
       else c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, sat) * mix(vec3(1.0), tint, 1.0 - l * 0.6);
+      c = mix(vec3(l), c, sat * 1.12) * mix(vec3(1.0), tint, 1.0 - l * 0.6); c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
       float v = dot(d, d);
       c *= 1.0 - v * 0.55;
       c = mix(c, vec3(0.55, 0.02, 0.01), hurt * smoothstep(0.08, 0.5, v));
@@ -61,16 +62,44 @@ const grade = new ShaderPass({
     }`
 });
 export const look = grade.uniforms;
+/* ---------- what a camera sees that plain rendering misses: soft dark in corners and creases, contact shadows, focus ---------- */
+const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
+class Depths extends Pass {
+  constructor() {
+    super(); this.quad = new FullScreenQuad(); this.focus = 0; this.dist = 3; this.pi = new THREE.Matrix4(); this.sun = new THREE.Vector3(); const U = { tD: { value: null }, pI: { value: this.pi }, pr: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, sunV: { value: this.sun }, tC: { value: null }, tA: { value: null }, foc: { value: new THREE.Vector2() }, asp: { value: 1 } };
+    const head = 'varying vec2 vUv; uniform sampler2D tD, tC, tA; uniform mat4 pI, pr; uniform vec2 px, foc; uniform vec3 sunV; uniform float asp; vec3 vp(vec2 u){ u = (floor(u / px + 0.01) + 0.5) * px; float d = texture2D(tD, u).x; vec4 p = pI * vec4(vec3(u, d) * 2.0 - 1.0, 1.0); return p.xyz / p.w; } float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
+    this.ao = new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false, vertexShader: VS, fragmentShader: head + `
+      void main(){ float d0 = texture2D(tD, vUv).x; if (d0 >= 0.99999) { gl_FragColor = vec4(1.0, 1.0, 0.0, 1.0); return; }
+        vec3 p = vp(vUv), a = vp(vUv + vec2(px.x, 0.0)) - p, b = p - vp(vUv - vec2(px.x, 0.0)), c = vp(vUv + vec2(0.0, px.y)) - p, d = p - vp(vUv - vec2(0.0, px.y));
+        vec3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(d.z) ? c : d)); float z = -p.z, R = clamp(z * 0.09, 0.28, 2.2), occ = 0.0, rnd = ign(gl_FragCoord.xy) * 6.2832; vec2 sc = vec2(pr[0][0], pr[1][1]) * 0.5 * R / z; sc *= min(1.0, 0.16 / max(sc.y, 1e-4));
+        for (int i = 0; i < 12; i++) { float f = (float(i) + 0.6) / 12.0, an = rnd + float(i) * 2.39996; vec2 su = vUv + vec2(cos(an), sin(an)) * f * sc; if (su.x < 0.0 || su.y < 0.0 || su.x > 1.0 || su.y > 1.0) continue; vec3 v = vp(su) - p; float l2 = dot(v, v); occ += max(0.0, dot(v, n) - 0.012 * z * 0.4 - 0.004) / (l2 + 0.02 * R) * smoothstep(R * R * 1.4, 0.0, l2) * f; }
+        float ao = clamp(1.0 - occ * R * mix(0.13, 0.42, smoothstep(0.8, 4.5, z)), 0.0, 1.0), sh = 1.0;
+        if (z > 1.4 && z < 26.0 && dot(n, sunV) > 0.15) { vec3 q = p + n * 0.008 * z * 0.3, st = sunV * (0.05 + z * 0.012) / 3.0; float j = ign(gl_FragCoord.xy + 17.0); for (int i = 0; i < 9; i++) { vec3 s = q + st * (float(i) * 0.55 + j * 0.55 + 0.15); vec4 c4 = pr * vec4(s, 1.0); vec2 u = c4.xy / c4.w * 0.5 + 0.5; if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) break; float dz = vp(u).z - s.z; if (dz > 0.004 + z * 0.0012 && dz < 0.1 + z * 0.012) { sh = float(i) / 9.0 * 0.6; break; } } sh = mix(sh, 1.0, max(smoothstep(14.0, 26.0, z), smoothstep(2.4, 1.4, z))); }
+        gl_FragColor = vec4(ao, sh, clamp(z / 400.0, 0.0, 1.0), 1.0); }` });
+    this.mix = new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false, vertexShader: VS, fragmentShader: head + `
+      void main(){ vec4 c = texture2D(tC, vUv); float d0 = texture2D(tD, vUv).x; if (d0 < 0.99999) { float z = -vp(vUv).z / 400.0; vec2 s = vec2(0.0); float w = 0.0; for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) { vec4 a = texture2D(tA, vUv + (vec2(x, y) + 0.5) * px * 2.0); float k = 1.0 / (0.0004 + abs(a.z - z) / max(z, 0.002)); s += a.xy * k; w += k; } s /= w; float l = dot(c.rgb, vec3(0.3333)), keep = smoothstep(0.7, 2.2, l), ao = mix(s.x, 1.0, keep); ao = mix(ao, 1.0, smoothstep(0.12, 0.6, z)); c.rgb *= pow(vec3(ao), vec3(1.0, 1.06, 1.12)) * mix(1.0, 0.45 + 0.55 * s.y, 1.0 - keep); } gl_FragColor = c; }` });
+    this.dof = new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false, vertexShader: VS, fragmentShader: head + `
+      float coc(vec2 u){ float z = -vp(u).z; return clamp((z - foc.x) / z, -0.6, 1.0) * foc.y; }
+      void main(){ float c0 = coc(vUv); vec3 s = texture2D(tC, vUv).rgb; float w = 1.0; for (int i = 1; i < 34; i++) { float r = sqrt(float(i) / 34.0), a = float(i) * 2.39996 + ign(gl_FragCoord.xy) * 0.6; vec2 u = vUv + vec2(cos(a) / asp, sin(a)) * r * foc.y; float c1 = coc(u); float k = (c1 > c0 + 0.002 ? min(abs(c1), abs(c0)) : abs(c1)) >= r * foc.y * 0.9 ? 1.0 : 0.0; vec3 t = min(texture2D(tC, u).rgb, vec3(9.0)); s += t * k; w += k; } gl_FragColor = vec4(s / w, 1.0); }` });
+  }
+  setSize(w, h) { this.rt?.dispose(); this.rt = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false }); this.rt.texture.generateMipmaps = false; this.quad.material = this.ao; this.ao.uniforms.px.value.set(1 / w, 1 / h); this.ao.uniforms.asp.value = w / h; }
+  render(r, write, read) {
+    const U = this.ao.uniforms, go = (m, t) => { this.quad.material = m; r.setRenderTarget(t); this.quad.render(r); }; U.tD.value = read.depthTexture; this.pi.copy(camera.projectionMatrixInverse); U.pr.value.copy(camera.projectionMatrix); this.sun.copy(sunDir).transformDirection(camera.matrixWorldInverse);
+    go(this.ao, this.rt); U.tC.value = read.texture; U.tA.value = this.rt.texture; if (this.focus <= 0.0005) return go(this.mix, write);
+    if (!this.tmp || this.tmp.width !== write.width || this.tmp.height !== write.height) { this.tmp?.dispose(); this.tmp = new THREE.WebGLRenderTarget(write.width, write.height, { type: THREE.HalfFloatType, depthBuffer: false }); } go(this.mix, this.tmp); U.tC.value = this.tmp.texture; U.foc.value.set(this.dist, this.focus); go(this.dof, write);
+  }
+}
+const depths = new Depths(); export const lens = depths; // lens.focus: blur strength, lens.dist: metres in focus
 let composer, bloom, dpr = 1, scaleNow = 1;
 export function buildPipeline() {
   dpr = Math.min(devicePixelRatio || 1, Q.px) * scaleNow;
   const w = Math.max(2, innerWidth), h = Math.max(2, innerHeight);
   renderer.setPixelRatio(dpr); renderer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); bloom.dispose(); }
-  const rt = new THREE.WebGLRenderTarget(w * dpr, h * dpr, { type: THREE.HalfFloatType, samples: Q.msaa });
+  if (composer) { for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.depthTexture?.dispose(); t.dispose(); } bloom.dispose(); }
+  const rt = new THREE.WebGLRenderTarget(w * dpr, h * dpr, { type: THREE.HalfFloatType, samples: Q.msaa }); if (Q.name !== 'low') rt.depthTexture = new THREE.DepthTexture(w * dpr, h * dpr, THREE.UnsignedIntType);
   composer = new EffectComposer(renderer, rt); composer.setPixelRatio(1); composer.setSize(w * dpr, h * dpr);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new RenderPass(scene, camera)); if (Q.name !== 'low') composer.addPass(depths);
   const old = bloom; bloom = new UnrealBloomPass(new THREE.Vector2(w * dpr / 2, h * dpr / 2), 0.35, 0.6, 1);
   if (old) { bloom.strength = old.strength; bloom.radius = old.radius; bloom.threshold = old.threshold; }
   composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(grade);

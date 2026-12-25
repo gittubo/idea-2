@@ -40,33 +40,46 @@ export function glow(color, power = 3) { const m = new THREE.MeshBasicMaterial({
 // a wall of windows. One tile is 32 x 32 m: 8 floors of 4 m
 const kept = new Map(), once = (k, f) => kept.get(k) || kept.set(k, f()).get(k);
 export const facade = (o = {}) => once('f' + JSON.stringify(o), () => makeFacade(o));
-function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, base = '#1a1f2b', tint = 0x9aa6bd, power = 1.7, strips = true } = {}) {
-  const S = 1024, R = seeded(seed), F = 8, fh = S / F, cw = S / cols, cells = [];
-  for (let f = 0; f < F; f++) { const run = R(); for (let c = 0; c < cols; c++) cells.push([c * cw, f * fh, R() < lit * (run < 0.25 ? 1.7 : run > 0.8 ? 0.3 : 1), R(), R()]); }
-  const col = cv(S, S, g => { g.fillStyle = base; g.fillRect(0, 0, S, S); for (const [x, y, , r] of cells) { g.fillStyle = `rgb(${30 + r * 22 | 0},${40 + r * 26 | 0},${58 + r * 34 | 0})`; g.fillRect(x + 5, y + fh * 0.2, cw - 10, fh * 0.66); } g.fillStyle = 'rgba(255,255,255,.12)'; for (let f = 0; f < F; f++) g.fillRect(0, f * fh, S, 9); });
-  const em = cv(S, S, g => { g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
-    for (const [x, y, on, r, q] of cells) { if (!on) continue; const W = r < warm, l = 0.35 + q * 0.65, gr = g.createLinearGradient(0, y + fh * 0.2, 0, y + fh * 0.86); const a = W ? [255, 190 + q * 30, 120 + q * 40] : [150 + q * 50, 200, 255]; gr.addColorStop(0, `rgba(${a.map(v => v | 0)},${l})`); gr.addColorStop(1, `rgba(${a.map(v => v * 0.55 | 0)},${l * 0.6})`); g.fillStyle = gr; g.fillRect(x + 6, y + fh * 0.21, cw - 12, fh * 0.64);
-      g.fillStyle = 'rgba(0,0,0,.45)'; const n = 1 + (q * 4 | 0); for (let i = 0; i < n; i++) g.fillRect(x + 8 + (cw - 24) * ((q * 97 + i * 0.37) % 1), y + fh * (0.55 + 0.1 * i % 0.2), 6 + 14 * r, fh * 0.32); }
-    if (strips) for (let f = 0; f < F; f += 4) { g.fillStyle = 'rgba(120,190,255,.95)'; g.fillRect(0, f * fh + 2, S, 5); } });
-  const rg = cv(S, S, g => { g.fillStyle = 'rgb(0,120,190)'; g.fillRect(0, 0, S, S); for (const [x, y] of cells) { g.fillStyle = 'rgb(0,18,150)'; g.fillRect(x + 5, y + fh * 0.2, cw - 10, fh * 0.66); } });
-  const rt = ct(rg); return new THREE.MeshStandardMaterial({ map: ct(col, true), emissiveMap: ct(em, true), emissive: 0xffffff, emissiveIntensity: power, roughnessMap: rt, metalnessMap: rt, metalness: 1, roughness: 1, color: tint });
+function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, wall = '#6d675f', tint = 0xffffff, power = 1.5, shop = false } = {}) {
+  const S = 1024, R = seeded(seed), F = shop ? 1 : 8, TW = shop ? 16 : 32, FH = shop ? 5 : 4, lo = shop ? 'vec2(0.02, 0.05)' : 'vec2(0.1, 0.18)', hi = shop ? 'vec2(0.98, 0.93)' : 'vec2(0.9, 0.8)', fh = S / F, cw = S / cols, a = cw * 0.1;
+  const col = cv(S, S, g => { g.fillStyle = wall; g.fillRect(0, 0, S, S); for (let i = 0; i < 2600; i++) { g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)'; const s = 4 + R() * 50; g.fillRect(R() * S, R() * S, s, s * (0.2 + R())); }
+    for (let f = 0; f < F; f++) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, f * fh, S, 3); g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(0, f * fh + 3, S, 2); } for (let c = 0; c < cols; c += 2) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(c * cw - 1, 0, 3, S); }
+    for (let f = 0; f < F; f++) for (let c = 0; c < cols; c++) { if (shop) continue; const x = c * cw + a, y = f * fh + fh * 0.2, w = cw - a * 2, h = fh * 0.62; for (let i = 0; i < 4; i++) { const q = g.createLinearGradient(0, y + h, 0, y + h + 34); q.addColorStop(0, 'rgba(20,16,12,.22)'); q.addColorStop(1, 'rgba(20,16,12,0)'); g.fillStyle = q; g.fillRect(x + R() * w, y + h, 3 + R() * 9, 34); } g.fillStyle = '#d5d2cc'; g.fillRect(x - 5, y + h, w + 10, 5); g.fillStyle = '#10141b'; g.fillRect(x, y, w, h); } });
+  const m = new THREE.MeshStandardMaterial({ map: ct(col, true), color: tint, roughness: 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: power });
+  // rooms: the view ray carries on through the glass into a box behind each window, so rooms shift as you move past
+  m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      vec3 roomE = vec3(0.0); float glassK = 0.0; float hr(vec3 p){ p = fract(p * vec3(0.1031, 0.1130, 0.1373)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`)
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 g = vMapUv * vec2(${cols.toFixed(1)}, ${F.toFixed(1)}), id = floor(g), f = g - id; vec2 cell = vec2(${(TW / cols).toFixed(3)}, ${FH.toFixed(1)}), lo = ${lo}, hi = ${hi};
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition); vec2 ux = dFdx(vMapUv) * vec2(${TW.toFixed(1)}, ${(F * FH).toFixed(1)}), uy = dFdy(vMapUv) * vec2(${TW.toFixed(1)}, ${(F * FH).toFixed(1)}); float det = ux.x * uy.y - uy.x * ux.y;
+        vec3 T = (px * uy.y - py * ux.y) / det, Bt = (py * ux.x - px * uy.x) / det, r = normalize(-vViewPosition), n = normalize(cross(px, py)); float dn = abs(dot(r, n)); vec3 rd = vec3(dot(r, T) / dot(T, T), dot(r, Bt) / dot(Bt, Bt), max(dn, 0.03));
+        float px1 = max(fwidth(g.x), fwidth(g.y)), farK = smoothstep(0.12, 0.5, px1); vec2 aa = vec2(px1) + 0.002; vec2 in0 = smoothstep(lo - aa, lo + aa, f) * smoothstep(hi + aa, hi - aa, f); float win = in0.x * in0.y;
+        vec2 q = f + rd.xy / rd.z * 0.28 / cell; vec2 in1 = step(lo, q) * step(q, hi); float gl = in1.x * in1.y; // the glass sits 28 cm behind the wall face
+        float s1 = hr(vec3(id, ${seed.toFixed(1)})), s2 = hr(vec3(id.yx, ${(seed + 7).toFixed(1)})), s3 = hr(vec3(id + 5.0, ${(seed + 13).toFixed(1)})), row = hr(vec3(id.y, floor(id.x / ${cols.toFixed(1)}), ${(seed + 3).toFixed(1)}));
+        float on = step(s1, ${lit.toFixed(2)} * (row < 0.25 ? 1.6 : row > 0.8 ? 0.35 : 1.0)); vec3 lamp = s2 < ${warm.toFixed(2)} ? vec3(1.0, 0.70, 0.40) : vec3(0.80, 0.92, 1.0); lamp *= 0.35 + 0.65 * s3;
+        vec3 sz = vec3(cell, ${shop ? '6.5' : '4.0 + 3.0 * s3'}), o = vec3(q * cell, 0.0), t3 = vec3((rd.x > 0.0 ? sz.x - o.x : o.x) / max(abs(rd.x), 1e-4), (rd.y > 0.0 ? sz.y - o.y : o.y) / max(abs(rd.y), 1e-4), sz.z / rd.z); float th = min(t3.x, min(t3.y, t3.z)); vec3 h = o + rd * th;
+        vec3 wallC = mix(vec3(0.62, 0.56, 0.48), vec3(0.45, 0.50, 0.55), step(0.5, s2)) * (0.6 + 0.5 * s1 / 0.6), c;
+        float down = 0.30 + 0.70 * smoothstep(0.0, sz.y, h.y), deep = 1.0 - 0.45 * h.z / sz.z;
+        if (th == t3.y) c = rd.y > 0.0 ? mix(vec3(0.7), vec3(4.5), step(abs(fract(h.x / sz.x * 2.0) - 0.5), 0.16) * step(abs(fract(h.z / 2.0) - 0.5), 0.3)) : vec3(0.20, 0.15, 0.11);
+        else if (th == t3.z) { vec2 w = h.xy / sz.xy; float pic = step(abs(w.x - 0.3 - 0.4 * s3), 0.13) * step(abs(w.y - 0.55), 0.12), shelf = step(s1, 0.25) * step(w.y, 0.7) * step(0.25, fract(w.y * 6.0)); c = wallC * down; c = mix(c, vec3(0.16, 0.20, 0.26) * (0.5 + s3), pic); c *= 1.0 - 0.6 * shelf * step(0.4, fract(w.x * 9.0 + s2)); }
+        else c = wallC * 0.82 * down;
+        ${shop ? `if (th == t3.y && rd.y < 0.0) c = vec3(0.34, 0.24, 0.16) * (0.75 + 0.25 * hr(vec3(floor(h.x * 5.0), floor(h.z * 0.8 + hr(vec3(floor(h.x * 5.0))) * 3.0), 2.0)));
+        if (th == t3.y && rd.y > 0.0) c = vec3(0.35) + 5.0 * step(length(fract(h.xz * 0.9) - 0.5), 0.13);
+        if (th != t3.y) { float along = th == t3.z ? h.x : h.z + 40.0, lev = h.y / 0.52, lf = fract(lev); vec2 it = vec2(floor(along * 5.5), floor(lev)); float r1 = hr(vec3(it, s1 * 90.0)), r2 = hr(vec3(it.yx, s2 * 70.0)); float up = step(0.4, h.y) * step(h.y, 3.1);
+          vec3 goods = mix(mix(vec3(0.75, 0.70, 0.62), vec3(0.30, 0.20, 0.14), r1), mix(vec3(0.16, 0.24, 0.34), vec3(0.62, 0.22, 0.14), step(0.5, r1)), step(0.62, r2)) * (0.55 + 0.6 * r2); float has = step(lf, 0.30 + 0.45 * r2) * step(0.1, fract(along * 5.5)) * step(0.14, r1);
+          vec3 sh = mix(vec3(0.10, 0.08, 0.065) * (0.6 + lf), goods * (0.7 + 0.5 * lf), has); sh = mix(sh, vec3(0.9, 0.78, 0.6), step(0.93, lf)); c = mix(vec3(0.42, 0.38, 0.33) * down, sh, up); if (h.y > 3.1) c *= 1.25; }` : ''}
+        c *= deep; float tf = (1.2 + s2) / rd.z; vec3 k = o + rd * tf; ${shop ? `tf = 2.2 / rd.z; k = o + rd * tf; if (tf < th) { float tb = step(abs(k.x - sz.x * 0.5), 1.1), top = step(abs(k.y - 0.82), 0.05) * tb, leg = step(abs(abs(k.x - sz.x * 0.5) - 1.0), 0.04) * step(k.y, 0.82), bx = floor((k.x - sz.x * 0.5) * 3.2), bh = 0.16 + 0.34 * hr(vec3(bx, s1, 4.0)); float good = tb * step(0.87, k.y) * step(k.y, 0.87 + bh) * step(0.16, fract((k.x - sz.x * 0.5) * 3.2)); c = mix(c, vec3(0.16, 0.10, 0.06), max(top, leg)); c = mix(c, mix(vec3(0.7, 0.66, 0.6), vec3(0.24, 0.32, 0.36), hr(vec3(bx, s2, 9.0))) * 0.8, good); } if (false) {` : 'if (tf < th) {'} vec2 w = k.xy / sz.xy; float desk = step(w.y, 0.20 + 0.06 * s3) * step(0.12, w.x) * step(w.x, 0.85), scr = step(abs(w.x - 0.35 - 0.3 * s1), 0.09) * step(abs(w.y - 0.31), 0.07), pl = step(length((w - vec2(0.8, 0.30)) * vec2(1.0, 0.7)), 0.09) * step(0.5, s3), who = step(0.75, s2) * max(step(length((w - vec2(0.55, 0.42)) * sz.xy), 0.13), step(abs(w.x - 0.55) * sz.x, 0.24) * step(w.y, 0.375)); c = mix(c, vec3(0.05, 0.045, 0.04), max(desk, max(who, pl))); c = mix(c, vec3(0.5, 0.8, 1.2), scr * step(0.6, s1 * 2.0) * 0.7); }
+        float bl = ${shop ? '0.0' : '1.0'} * step(1.0 - 0.75 * s3 * step(0.45, s2), (q.y - lo.y) / (hi.y - lo.y)); c = mix(c, vec3(0.55, 0.52, 0.47) * (0.55 + 0.45 * step(0.3, fract(q.y * 34.0))), bl * 0.9);
+        float mull = step(abs(q.x - 0.5) * cell.x, 0.035) + ${shop ? '0.0' : 'step(abs(q.y - 0.62) * cell.y, 0.03)'};
+        vec3 room = c * lamp * mix(0.012, 1.0, on), avg = lamp * 0.42 * on; room = mix(room, avg, farK); gl = mix(gl, 1.0, farK); mull = min(mull, 1.0) * (1.0 - farK);
+        glassK = win * gl * (1.0 - mull); roomE = room * glassK; vec3 side = diffuseColor.rgb; // reveal: the thickness of the wall round the glass
+        vec3 wallTex = texture2D(map, vec2(floor(vMapUv.x * ${cols.toFixed(1)}) / ${cols.toFixed(1)} + 0.004, vMapUv.y)).rgb * diffuse; diffuseColor.rgb = mix(diffuseColor.rgb, mix(wallTex * 0.55, vec3(0.012, 0.016, 0.022), max(glassK, 0.0)), win); if (mull > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05), win * gl * mull); }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.05, glassK);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = 0.0;')
+    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= roomE;'); };
+  m.customProgramCacheKey = () => `f${seed},${cols},${lit},${warm},${shop}`; return m;
 }
-// lit shop fronts seen through glass. One tile is 16 m wide, 5 m high
-export const shopfront = (seed, hue = 210) => once('s' + seed + hue, () => makeShop(seed, hue));
-function makeShop(seed, hue) {
-  const R = seeded(seed), W = 1024, H = 320;
-  const em = cv(W, H, g => {
-    g.fillStyle = '#04060b'; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 4; i++) {
-      const x = i * 256 + 8, warm = R() < 0.6, gr = g.createLinearGradient(0, 20, 0, H - 20); gr.addColorStop(0, warm ? '#ffe2b4' : `hsl(${hue},85%,80%)`); gr.addColorStop(0.35, warm ? '#c98d52' : `hsl(${hue},55%,46%)`); gr.addColorStop(1, warm ? '#4a2f1b' : `hsl(${hue},45%,16%)`); g.fillStyle = gr; g.fillRect(x, 26, 240, H - 40);
-      for (let k = 0; k < 7; k++) { g.fillStyle = `rgba(255,255,255,${0.5 + R() * 0.5})`; g.beginPath(); g.arc(x + 20 + k * 33, 40, 4, 0, TAU); g.fill(); }
-      for (let s = 0; s < 3; s++) { const y = 110 + s * 58; g.fillStyle = 'rgba(20,14,10,.7)'; g.fillRect(x + 14, y, 212, 6); for (let k = 0; k < 11; k++) { const h = 14 + R() * 26; g.fillStyle = `hsla(${R() < 0.75 ? 18 + R() * 35 : hue},${8 + R() * 26}%,${22 + R() * 50}%,.9)`; g.fillRect(x + 18 + k * 19, y - h, 9 + R() * 8, h); } }
-      for (let k = 0; k < 2; k++) { const px = x + 40 + R() * 160; g.fillStyle = 'rgba(8,8,14,.92)'; g.beginPath(); g.ellipse(px, 178, 9, 11, 0, 0, TAU); g.fill(); g.fillRect(px - 15, 188, 30, 62); g.fillRect(px - 12, 246, 10, 62); g.fillRect(px + 2, 246, 10, 62); }
-    }
-    g.fillStyle = '#04060b'; for (let i = 0; i <= 8; i++) g.fillRect(i * 128 - 3, 0, 6, H);
-  });
-  const t = ct(em, true); return new THREE.MeshStandardMaterial({ color: 0x0a0d14, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.5, roughness: 0.08, metalness: 0.6 });
-}
+// shops: the same trick with deeper rooms, shelves of goods and display tables. One tile is 16 m wide, 5 m high
+export const shopfront = (seed, hue = 210) => once('s' + seed + hue, () => makeFacade({ seed, lit: 1.1, warm: 0.7, cols: 4, wall: '#23262c', power: 1.15, shop: true }));
 
 /* ---------- your emblem, as a shape ---------- */
 export function emblem(g, cx, cy, s, fill = '#fff') { // two mountain wings, an upper diamond and a lower blade
@@ -128,7 +141,7 @@ function sway(mat, k) { mat.onBeforeCompile = s => { s.uniforms.uT = windTime; s
   #include <project_vertex>`); }; }
 
 /* ---------- grass: tufts of curved blades that follow the player ---------- */
-export function meadow(parent, { count, span = 60, height, density, tint = 0x70863f }) {
+export function meadow(parent, { count, span = 60, height, density, tint = 0x666c42 }) {
   const R = seeded(31), P = [], C = [], I = []; for (let b = 0; b < 16; b++) { // sixteen blades in a tuft, each bending outward
     const a = R() * TAU, r = Math.sqrt(R()) * 0.3, x = Math.cos(a) * r, z = Math.sin(a) * r, f = R() * TAU, h = 0.16 + R() * 0.3, w = 0.006 + R() * 0.006, lean = 0.05 + R() * 0.2, l = 0.75 + R() * 0.45, dry = R() < 0.2, o = P.length / 3;
     for (let i = 0; i < 4; i++) { const u = i / 3, off = lean * u * u, W = w * (1 - u * u) + 0.0008; for (const s of [-1, 1]) { P.push(x + Math.cos(f) * off - Math.sin(f) * W * s, h * u * (1 - lean * u * 0.6), z + Math.sin(f) * off + Math.cos(f) * W * s); const k = (0.3 + 0.85 * u) * l; C.push(k * (dry ? 1.5 : 1), k * (dry ? 1.15 : 1), k * (dry ? 1.1 : 1)); } if (i) { const q = o + i * 2; I.push(q - 2, q - 1, q, q, q - 1, q + 1); } }
@@ -136,7 +149,7 @@ export function meadow(parent, { count, span = 60, height, density, tint = 0x708
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(I);
   const mat = new THREE.MeshStandardMaterial({ color: tint, vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, envMapIntensity: 0.8 }); sway(mat, 0.2); const wind = mat.onBeforeCompile; mat.onBeforeCompile = s => { wind(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); }; // light the blades like the ground they stand on
   const m = new THREE.InstancedMesh(g, mat, count), G = Array.from({ length: count }, () => [R() * span, R() * span, 0.7 + R() * 0.9, R() * TAU]), col = new THREE.Color(), O = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0); let last = null;
-  G.forEach((_, i) => m.setColorAt(i, col.setHSL(0.2 + R() * 0.06, 0.2 + R() * 0.16, 0.5 + R() * 0.2).multiplyScalar(1.3))); m.frustumCulled = false; m.receiveShadow = true; parent.add(m);
+  G.forEach((_, i) => m.setColorAt(i, col.setHSL(0.15 + R() * 0.08, 0.14 + R() * 0.16, 0.42 + R() * 0.26).multiplyScalar(1.2))); m.frustumCulled = false; m.receiveShadow = true; parent.add(m);
   return (px, pz) => { if (last && Math.hypot(px - last[0], pz - last[1]) < 3) return; last = [px, pz]; let n = 0;
     for (const g of G) { const x = px - span / 2 + (((g[0] - px + span / 2) % span) + span) % span, z = pz - span / 2 + (((g[1] - pz + span / 2) % span) + span) % span, d = Math.hypot(x - px, z - pz), k = density(x, z); if (d > span / 2 || k < 0.05) continue; const e = g[2] * k * clamp((span / 2 - d) / 10, 0, 1); if (e < 0.08) continue; m.setMatrixAt(n++, O.compose(v.set(x, height(x, z) - 0.02, z), q.setFromAxisAngle(Y, g[3]), s.set(0.8 + e * 0.4, e, 0.8 + e * 0.4))); }
     m.count = n; m.instanceMatrix.needsUpdate = true; };

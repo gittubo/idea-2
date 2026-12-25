@@ -1,6 +1,6 @@
 // The game: title, player, camera, controls, HUD, worlds and saving.
 import * as THREE from 'three';
-import { TAU, clamp, damp, lerp, angDiff, rand, isTouch, Q, setQuality, scene, camera, look, buildPipeline, watchSpeed, progress, followSun, draw } from './engine.js';
+import { TAU, clamp, damp, lerp, angDiff, rand, isTouch, Q, setQuality, scene, camera, look, buildPipeline, watchSpeed, progress, followSun, draw, lens } from './engine.js';
 import { CAST, Person, loadClips, loadPerson } from './people.js';
 import { windTime } from './kit.js';
 import { buildCore, GATES } from './core.js';
@@ -19,7 +19,7 @@ setQuality(save.quality || (isTouch ? 'low' : 'high')); buildPipeline();
 
 /* ---------- state ---------- */
 let world = null, me = null, mode = 'load', busy = false, t = 0, last = 0;
-const pos = new THREE.Vector3(), vel = new THREE.Vector3(), cam = { yaw: Math.PI, pitch: 0.12, dist: 4, shake: 0 }, body = { hp: 100, en: 100, hit: -9, vy: 0, air: false, cool: 0, dash: 0, dashX: 0, dashZ: 0, down: false, foot: 0 };
+const pos = new THREE.Vector3(), vel = new THREE.Vector3(), cam = { yaw: Math.PI, pitch: 0.12, dist: 4, shake: 0 }, body = { hp: 100, en: 100, hit: -9, vy: 0, air: false, cool: 0, dash: 0, dashX: 0, dashZ: 0, down: false, foot: 0, sp: 0, dir: 0, prep: 0, block: 0, v0: 4.5 };
 const POWERS = [{ id: 'fire', name: 'Fire', cost: 14, cool: 0.42 }, { id: 'ice', name: 'Ice', cost: 18, cool: 0.7 }, { id: 'bolt', name: 'Lightning', cost: 24, cool: 0.85 }]; let power = 0, goal = null;
 const keys = new Set(), input = { mx: 0, mz: 0, run: false, fire: false, jump: false, dash: false, use: false, gas: 0, steer: 0, brake: false, boost: false }, touch = { x: 0, y: 0, on: false, fire: false, gas: 0, brake: false, boost: false };
 
@@ -36,7 +36,7 @@ export const G = {
 };
 const clock = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
 function fall() { body.down = true; body.up = t + 1.7; G.toast('You were knocked down'); }
-function getUp() { body.down = false; body.hp = body.en = 100; if (!world.fight) return; pos.set(...world.spawn); vel.set(0, 0, 0); me.pos.copy(pos); world.retry(); }
+function getUp() { body.down = false; body.hp = body.en = 100; if (!world.fight) return; pos.set(...world.spawn); vel.set(0, 0, 0); body.sp = 0; me.pos.copy(pos); world.retry(); }
 
 /* ---------- panels and talk ---------- */
 let onClose = null;
@@ -47,7 +47,7 @@ function panel(title, html, buttons, close) {
 function closePanel(chosen) { if ($('#panel').hidden) return; $('#panel').hidden = true; const f = onClose; onClose = null; if (!chosen && f) f(); }
 const paused = () => !$('#panel').hidden;
 let talking = null;
-function talk(p, line, opts) { freeMouse(); if (talking && talking !== p) closeTalk(); talking = p; p.busy = true; p.was ??= p.act; if (!p.o.path) p.play('gestic_talk_relaxed_01'); $('#talk b').textContent = p.name; $('#talk p').textContent = line; const b = $('#talk .acts'); b.replaceChildren(); for (const [l, f] of opts) { const e = document.createElement('button'); e.textContent = l; e.onclick = f; b.append(e); } $('#talk').hidden = false; b.firstChild.focus({ preventScroll: true }); }
+function talk(p, line, opts) { freeMouse(); if (talking && talking !== p) closeTalk(); talking = p; p.busy = true; p.was ??= p.act; if (!p.o.path) p.play('gestic_talk_relaxed_01'); $('#talk b').textContent = p.name; $('#talk p').textContent = line; p.talk = clamp(line.length * 0.055, 1.5, 9); const b = $('#talk .acts'); b.replaceChildren(); for (const [l, f] of opts) { const e = document.createElement('button'); e.textContent = l; e.onclick = f; b.append(e); } $('#talk').hidden = false; b.firstChild.focus({ preventScroll: true }); }
 function closeTalk() { if (!talking) return; talking.busy = false; talking.look = null; if (!talking.o.path) talking.play(talking.o.act || null); talking = null; $('#talk').hidden = true; }
 function guide(p) {
   const n = Object.keys(save.done).length, next = Object.keys(GATES).find(k => !save.done[k]);
@@ -64,8 +64,8 @@ function upgrades() {
 function menu() {
   if (mode !== 'play' || busy) return; const cur = save.quality || Q.name;
   panel('Paused', `<label>Picture quality <select id="q">${['high', 'medium', 'low'].map(q => `<option value="${q}" ${cur === q ? 'selected' : ''}>${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select></label><label>Sound <input type="checkbox" id="snd" ${save.sound ? 'checked' : ''}></label>
-    <table>${(isTouch ? [['Left thumb', 'Move, or steer'], ['Right side, drag', 'Look'], ['Buttons', 'Everything else']] : [['W A S D', 'Move, or drive'], ['Mouse', 'Look'], ['Shift', 'Run, or boost'], ['Space', 'Jump, or brake'], ['E', 'Use, talk'], ['1 2 3, click', 'Choose and use a power'], ['Q', 'Dash'], ['G, H, C', 'Dance, wave, cheer']]).map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
-    <details><summary>Credits</summary><p>People: Microsoft Rocketbox, © Microsoft, MIT licence. Race car: CarConcept © 2024 Darmstadt Graphics Group GmbH, by Eric Chadwick, CC BY 4.0, changed. Scans and skies: Poly Haven, CC0. Globe map: Solar System Scope, CC BY 4.0. Built with three.js.</p></details>`,
+    <table>${(isTouch ? [['Left thumb', 'Move, or steer'], ['Right side, drag', 'Look'], ['Buttons', 'Everything else']] : [['W A S D', 'Move, or drive'], ['Mouse', 'Look'], ['Shift', 'Sprint, or boost'], ['X', 'Hold to walk'], ['Space', 'Jump, or brake'], ['E', 'Use, talk'], ['1 2 3, click', 'Choose and use a power'], ['Q', 'Dash'], ['G, H, C', 'Dance, wave, cheer']]).map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
+    <details><summary>Credits</summary><p>People: Microsoft Rocketbox, © Microsoft, MIT licence. Running jumps and other motion: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Race car: CarConcept © 2024 Darmstadt Graphics Group GmbH, by Eric Chadwick, CC BY 4.0, changed. Scans, street furniture and skies: Poly Haven, CC0. Globe map: Solar System Scope, CC BY 4.0. Built with three.js.</p></details>`,
     [['Continue'], ...(world.id === 'core' ? [['Change person', () => title()]] : [['Return to The Core', () => travel('core')]])]);
   $('#q').onchange = e => { save.quality = e.target.value; store(); setQuality(save.quality); buildPipeline(); }; $('#snd').onchange = e => { save.sound = e.target.checked; Sound.mute(!save.sound); store(); };
 }
@@ -82,7 +82,7 @@ async function travel(id, first) {
     if (world) { world.root.removeFromParent(); world.dispose(); world = null; } goal = null;
     const w = await BUILD[id](G); scene.add(w.root); world = w; scene.updateMatrixWorld(true);
   } catch (e) { console.error(e); $('#load span').textContent = 'This world did not load. Check your connection.'; const b = $('#load button'); b.hidden = false; b.onclick = () => { b.hidden = true; travel(id, first); }; return; }
-  progress.on = null; pos.set(...world.spawn); vel.set(0, 0, 0); body.vy = 0; body.hp = body.en = 100; body.air = false; body.down = false; cam.yaw = world.yaw; cam.pitch = 0.1; look.hurt.value = 0; look.speed.value = 0; if (me) { scene.add(me.root); me.root.visible = !world.car; me.yaw = world.yaw; me.pos.copy(pos); me.setSpeed(0); me.act = null; me.air = false; me.body.position.y = 0; }
+  progress.on = null; pos.set(...world.spawn); vel.set(0, 0, 0); body.vy = body.sp = body.prep = body.block = 0; body.dir = world.yaw; body.hp = body.en = 100; body.air = false; body.down = false; cam.yaw = world.yaw; cam.pitch = 0.1; look.hurt.value = 0; look.speed.value = 0; if (me) { scene.add(me.root); me.root.visible = !world.car; me.yaw = world.yaw; me.pos.copy(pos); me.setSpeed(0); me.act = null; me.air = false; me.body.position.y = 0; }
   $('#load span').textContent = 'Getting the picture ready'; await wait(30); followSun(pos, world.shadow); step(0.016); draw(t); await wait(30);
   $('#load').hidden = true; fadeTo = 0; busy = false; Sound.place(id); if (first) return; document.body.dataset.world = id; $('#place b').textContent = world.name; $('#place span').textContent = world.sub; $('#place').classList.remove('show'); void $('#place').offsetWidth; $('#place').classList.add('show');
   if (id === 'core') { goal = coreGoal; if (Object.keys(GATES).every(k => save.done[k]) && !save.party) { save.party = true; store(); celebrate(); } } if (world.car) grid();
@@ -92,7 +92,7 @@ let party = 0; function celebrate() { party = 14; G.sound('win'); for (const p o
 let fadeTo = 1; look.fade.value = 1;
 
 /* ---------- title ---------- */
-async function setPerson(i) { const n = (i + CAST.length) % CAST.length, g = await loadPerson(n), old = me; save.who = n; me = new Person(g, n); me.idle = 'idle_breathe_01'; if (old) { me.yaw = old.yaw; old.root.removeFromParent(); } me.pos.copy(pos); scene.add(me.root); $('#who').textContent = me.name; $('#num').textContent = `${n + 1} of ${CAST.length}`; }
+async function setPerson(i) { const n = (i + CAST.length) % CAST.length, g = await loadPerson(n, true), old = me; save.who = n; me = new Person(g, n); me.idle = 'idle_breathe_01'; if (old) { me.yaw = old.yaw; old.root.removeFromParent(); } me.pos.copy(pos); scene.add(me.root); $('#who').textContent = me.name; $('#num').textContent = `${n + 1} of ${CAST.length}`; }
 let swapping = false; async function swap(d) { if (swapping) return; swapping = true; $('#title').classList.add('wait'); try { await setPerson(save.who + d); store(); } catch { G.toast('That person did not load. Try again.'); } $('#title').classList.remove('wait'); swapping = false; }
 function title() { mode = 'title'; freeMouse(); document.body.dataset.world = ''; pos.set(0, 0, 37); vel.set(0, 0, 0); me.yaw = 0.0; me.act = null; me.setSpeed(0); $('#title').hidden = false; }
 $('#prev').onclick = () => swap(-1); $('#next').onclick = () => swap(1);
@@ -133,24 +133,38 @@ const padWas = {}; function readInput(dt) {
   let pad = null; try { pad = [...navigator.getGamepads()].find(p => p && p.connected); } catch { /* gamepads are not allowed here */ }
   if (pad) { const dz = v => Math.abs(v) < 0.16 ? 0 : v, b = i => pad.buttons[i]?.pressed, edge = (i, f) => { if (b(i) && !padWas[i]) f(); padWas[i] = b(i); }, ax = dz(pad.axes[0]), ay = dz(pad.axes[1]); if (ax || ay) { x = ax; y = -ay; run = b(10) || run; } turn(dz(pad.axes[2] || 0) * dt * 1000, dz(pad.axes[3] || 0) * dt * 700, 0.0026); const rt = pad.buttons[7]?.value || 0, lt = pad.buttons[6]?.value || 0; if (rt || lt) gas = rt - lt; if (b(5) || (rt > 0.4 && !world?.car)) fire = true; if (b(0)) { boost = boost || world?.car; } if (b(1)) brake = true; edge(0, () => { input.jump = true; }); edge(1, () => { input.dash = true; }); edge(2, use); edge(3, () => choose((power + 1) % 3)); edge(9, () => paused() ? closePanel() : menu()); }
   const frozen = paused() || talking || busy || mode !== 'play' || body.down; if (frozen) { x = y = gas = 0; run = fire = brake = boost = false; input.jump = input.dash = false; }
-  input.mx = x; input.mz = y; input.run = run; input.gas = gas; input.steer = -x; input.brake = brake; input.boost = boost; input.shoot = fire;
+  input.mx = x; input.mz = y; input.run = run; input.walk = k('KeyX'); input.gas = gas; input.steer = -x; input.brake = brake; input.boost = boost; input.shoot = fire;
 }
 
 /* ---------- player ---------- */
 const F = new THREE.Vector3(), D = new THREE.Vector3(), H = new THREE.Vector3(), C = new THREE.Vector3(), O = new THREE.Vector3();
 const floorAt = (x, z) => world.solids.top(x, z, pos.y, world.ground(x, z));
-function movePlayer(dt) {
-  const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw); let wx = s * input.mz - c * input.mx, wz = c * input.mz + s * input.mx; const l = Math.hypot(wx, wz), amt = Math.min(1, l); if (l > 0) { wx /= l; wz /= l; }
-  if (amt > 0.1 && me.act) me.play(null); const slow = me.aimW > 0.2, top = input.run && !slow ? 6.4 : world.fight ? 4.1 : 1.9 + 1.7 * (isTouch && amt > 0.7 ? 1 : 0), want = amt * top;
-  if (input.dash && body.dash <= -0.5 && !body.air) { body.dash = 0.32; body.dashX = l ? wx : Math.sin(me.yaw); body.dashZ = l ? wz : Math.cos(me.yaw); G.sound('dash'); } input.dash = false; body.dash -= dt;
-  const k = body.air ? 2.2 : 9; vel.x = damp(vel.x, wx * want, k, dt); vel.z = damp(vel.z, wz * want, k, dt); if (body.dash > 0) { vel.x = body.dashX * 13; vel.z = body.dashZ * 13; }
-  const ox = pos.x, oz = pos.z, n = Math.ceil(Math.hypot(vel.x, vel.z) * dt / 0.2) || 1; for (let i = 0; i < n; i++) { pos.x += vel.x * dt / n; pos.z += vel.z * dt / n; world.solids.collide(pos, 0.34); }
-  let g = floorAt(pos.x, pos.z); const run = Math.hypot(pos.x - ox, pos.z - oz); if (!body.air && run > 1e-4 && (g - pos.y) / run > 1.5 && g - pos.y > 0.06 && world.ground(pos.x, pos.z) >= g - 0.01) { pos.x = ox; pos.z = oz; g = floorAt(ox, oz); vel.x *= 0.5; vel.z *= 0.5; } // too steep to walk up
-  if (input.jump && !body.air) { body.vy = 5.1; body.air = true; me.play(null); G.sound('jump'); } input.jump = false;
-  if (body.air) { body.vy -= 13.5 * dt; pos.y += body.vy * dt; if (pos.y <= g && body.vy <= 0) { pos.y = g; body.air = false; G.sound('land'); } } else if (pos.y - g > 0.55) { body.air = true; body.vy = 0; } else pos.y = damp(pos.y, g, 22, dt);
-  const sp = Math.hypot(pos.x - ox, pos.z - oz) / Math.max(dt, 1e-3); me.air = body.air; me.setSpeed(body.air ? Math.max(1.2, me.speed) : damp(me.speed, Math.min(sp, 7), 14, dt)); if (!body.air && me.speed < 0.04) me.speed = 0;
-  if (me.aimW > 0.35) me.yaw += clamp(angDiff(me.yaw, cam.yaw), -14 * dt, 14 * dt); else if (amt > 0.1) me.yaw += angDiff(me.yaw, Math.atan2(vel.x, vel.z)) * (1 - Math.exp(-10 * dt));
-  if (body.down) me.speed = 0; me.pos.copy(pos); const f = Math.floor(me.phase * 2); if (f !== body.foot && me.speed > 0.6 && !body.air) G.sound('step', world.grassy ? 1 : 0); body.foot = f;
+const WALK = 1.45, JOG = 3, SPRINT = 5.6;
+function movePlayer(dt) { // the body has weight: it gathers speed, leans into bends, brakes before turning back, and comes to rest over real steps
+  const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw); let wx = s * input.mz - c * input.mx, wz = c * input.mz + s * input.mx; const l = Math.hypot(wx, wz), amt = Math.min(1, l), aiming = me.aimW > 0.35;
+  if (amt > 0.1 && me.act) me.play(null); const analog = amt < 0.98 && amt > 0.1, want = amt < 0.1 ? 0 : aiming ? 3.7 : input.run ? SPRINT + (world.fight ? 0.6 : 0) : input.walk || (analog && amt < 0.55) ? WALK : JOG, dir = l > 0 ? Math.atan2(wx, wz) : body.dir;
+  if (input.dash && body.dash <= -0.5 && !body.air) { body.dash = 0.32; body.dir = l ? dir : me.yaw; me.state = null; me.settle(0.15); G.sound('dash'); } input.dash = false; body.dash -= dt;
+  let sp = body.sp; const landing = me.state === 'jump_stand' && !body.air && body.prep <= 0;
+  if (body.dash > 0) sp = 11; else if (body.dash > -0.25 && sp > SPRINT) sp = Math.max(SPRINT, sp - 30 * dt);
+  else if (body.air || body.prep > 0) { if (want) { sp = Math.min(Math.max(sp, 1.6), sp + 2 * dt) || 1.6; body.dir += clamp(angDiff(body.dir, dir), -1.6 * dt, 1.6 * dt); } }
+  else if (want) {
+    if (/stop$/.test(me.state || '')) { me.state = null; me.settle(0.2); }
+    const a = angDiff(body.dir, dir), back = Math.abs(a) > 2 && sp > 1.8; // running the other way: brake first
+    if (sp < 0.5) { if (Math.abs(angDiff(me.yaw, dir)) < 1.2 && want >= JOG && !aiming && sp < 0.2) me.start(); body.dir = dir; } else body.dir += clamp(a, -1, 1) * Math.min(Math.abs(a), lerp(12, 4.6, clamp(sp / SPRINT, 0, 1)) * dt) / Math.max(1e-6, Math.min(1, Math.abs(a)));
+    const goal = back ? 0.4 : want * (1 - clamp(Math.abs(a) - 0.5, 0, 1) * 0.35) * (landing ? 0.6 : 1); sp += clamp(goal - sp, -(back ? 13 : 7) * dt, (sp < 1.2 ? 6.5 : 4.6) * dt);
+  } else { if (sp > 1 && !/stop$/.test(me.state || '') && !landing && !aiming) me.stop(); const v = me.stopping(dt); sp = v == null ? Math.max(0, sp - 9 * dt) : Math.min(v, sp + 1.5 * dt); }
+  vel.x = Math.sin(body.dir) * sp; vel.z = Math.cos(body.dir) * sp;
+  const ox = pos.x, oz = pos.z, n = Math.ceil(sp * dt / 0.2) || 1; for (let i = 0; i < n; i++) { pos.x += vel.x * dt / n; pos.z += vel.z * dt / n; world.solids.collide(pos, 0.34); }
+  let g = floorAt(pos.x, pos.z); const run = Math.hypot(pos.x - ox, pos.z - oz); if (!body.air && run > 1e-4 && (g - pos.y) / run > 1.5 && g - pos.y > 0.06 && world.ground(pos.x, pos.z) >= g - 0.01) { pos.x = ox; pos.z = oz; g = floorAt(ox, oz); sp *= 0.5; } // too steep to walk up
+  const moved = Math.hypot(pos.x - ox, pos.z - oz) / Math.max(dt, 1e-3); if (dt) body.block = damp(body.block, moved < sp * 0.6 ? 1 : 0, 9, dt); body.sp = sp; me.setSpeed(body.block > 0.5 ? Math.min(sp, moved + 0.05) : sp); if (body.block > 0.9 && moved < 0.3) body.sp = Math.min(body.sp, 1.2);
+  if (input.jump && !body.air && body.prep <= 0) { me.play(null); me.leap(sp > 2); body.prep = sp > 2 ? 0.1 : 0.14; } input.jump = false; // knees bend, then the push
+  if (body.prep > 0) { body.prep -= dt; if (body.prep <= 0) { body.vy = body.v0 = 4.5; body.air = true; G.sound('jump'); } }
+  if (body.air) { body.vy -= 13 * dt; pos.y += body.vy * dt; me.airK = (body.v0 - body.vy) / (2 * body.v0); if (pos.y <= g && body.vy <= 0) { pos.y = g; body.air = false; me.air = false; me.land(amt > 0.1 && sp > 1.5); if (sp < 1.5) body.sp *= 0.3; cam.dip = Math.min(0.12, -body.vy * 0.016); G.sound('land'); } }
+  else if (pos.y - g > 0.55) { body.air = true; body.vy = 0; body.v0 = 4.5; me.air = true; me.to('jump_run', me.c('jump_run').up, 0.3); me.airK = 0.5; } else pos.y = damp(pos.y, g, 16, dt);
+  me.air = body.air; if (body.sp < 0.03) body.sp = 0;
+  if (aiming) { const fc = angDiff(cam.yaw, body.dir); me.back = sp > 0.3 && Math.abs(fc) > 1.75; const face = sp > 0.3 ? (me.back ? body.dir + Math.PI : body.dir) : cam.yaw; me.yaw += angDiff(me.yaw, face) * (1 - Math.exp(-11 * dt)); } // legs follow the run while the chest follows the aim
+  else { me.back = false; if (sp > 0.1 || want) me.yaw += clamp(angDiff(me.yaw, body.dir) * (1 - Math.exp(-(sp < 1.5 ? 9 : 15) * dt)), -9.5 * dt, 9.5 * dt); }
+  me.down = body.down; if (body.down) me.speed = body.sp = 0; me.pos.copy(pos); const f = Math.floor(me.phase * 2); if (f !== body.foot && me.speed > 0.6 && !body.air && !me.state) G.sound('step', world.grassy ? 1 : 0); body.foot = f;
   if (world.fight) shoot(dt); if (t - body.hit > 4) body.hp = Math.min(100, body.hp + 14 * dt); body.en = Math.min(100, body.en + 21 * dt);
 }
 function shoot(dt) {
@@ -169,10 +183,11 @@ function moveCamera(dt) {
   else if (talking) { // frame the face of the person you are talking to
     const p = talking.pos, dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz) || 1, fx = dx / d, fz = dz / d; tgt.set(p.x, pos.y + (tall ? 1.2 : 1.36), p.z); eye.set(p.x - fx * 1.75 - fz * 0.95, pos.y + 1.6, p.z - fz * 1.75 + fx * 0.95); const k = dt ? 1 - Math.exp(-6 * dt) : 1; camera.position.lerp(eye, k); (cam.t ||= tgt.clone()).lerp(tgt, k); tgt.copy(cam.t); want = 42; me.root.visible = true;
   } else {
-    cam.t = null; const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), fight = world.fight, side = tall ? 0.25 : fight ? 0.62 : 0.4, dist = (fight ? 3.5 : cam.dist) + (tall ? 0.8 : 0); O.set(pos.x, (cam.y = !dt ? pos.y : damp(cam.y ?? pos.y, pos.y, 14, dt)) + 1.52, pos.z); F.set(s * cp, -sp, c * cp); D.set(-c * side, 0.12, s * side); let ok = dist;
+    cam.t = null; const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), fight = world.fight, side = tall ? 0.25 : fight ? 0.62 : 0.4, dist = (fight ? 3.5 : cam.dist) + (tall ? 0.8 : 0); const jumpCut = !dt || Math.hypot((cam.px ?? 1e9) - pos.x, (cam.pz ?? 1e9) - pos.z) > 3; cam.px = jumpCut ? pos.x : damp(cam.px, pos.x, 13, dt); cam.pz = jumpCut ? pos.z : damp(cam.pz, pos.z, 13, dt); cam.dip = damp(cam.dip || 0, 0, 7, dt); const wob = Math.min(me.speed, 6) * 0.0022; O.set(cam.px, (cam.y = !dt ? pos.y : damp(cam.y ?? pos.y, pos.y, 10, dt)) + 1.52 - cam.dip + Math.sin(me.phase * TAU * 2) * wob * (me.state ? 0 : 1) + Math.sin(t * 1.1) * 0.004, cam.pz); F.set(s * cp, -sp, c * cp); D.set(-c * side, 0.12, s * side); let ok = dist;
     for (let d = 0.3; d <= dist; d += 0.15) { eye.copy(O).addScaledVector(D, Math.min(1, d)).addScaledVector(F, -d); if (world.solids.blocked(eye, 0.24) || eye.y < world.ground(eye.x, eye.z) + 0.25) { ok = Math.max(0.35, d - 0.2); break; } }
-    reach = !dt ? ok : ok < reach ? ok : damp(reach, ok, 4, dt); eye.copy(O).addScaledVector(D, Math.min(1, reach)).addScaledVector(F, -reach); eye.y = Math.max(eye.y, world.ground(eye.x, eye.z) + 0.2); camera.position.copy(eye); tgt.copy(eye).add(F); me.root.visible = reach > 0.75; want = input.run && me.speed > 4 ? 61 : 55;
+    reach = !dt ? ok : ok < reach ? ok : damp(reach, ok, 4, dt); eye.copy(O).addScaledVector(D, Math.min(1, reach)).addScaledVector(F, -reach); eye.y = Math.max(eye.y, world.ground(eye.x, eye.z) + 0.2); camera.position.copy(eye); tgt.copy(eye).add(F); me.root.visible = reach > 0.75; want = me.speed > 4 ? 60 : 52;
   }
+  const talkD = talking ? Math.hypot(eye.x - talking.pos.x, eye.z - talking.pos.z) : 0, title = mode === 'title' || mode === 'load'; lens.dist = title ? 3.4 : talking ? talkD : lens.dist; lens.focus = !dt ? 0 : damp(lens.focus, title ? 0.011 : talking ? 0.015 : 0, 5, dt);
   cam.shake = Math.max(0, cam.shake - dt * 1.8); const q = Math.min(cam.shake, 1.2) ** 1.5 * 0.16; if (q > 0) { camera.position.x += rand(-q, q); camera.position.y += rand(-q, q); } camera.lookAt(tgt); fov = !dt ? want : damp(fov, want, 5, dt); if (Math.abs(camera.fov - fov) > 0.02) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 
@@ -195,7 +210,8 @@ function step(dt) {
   if (body.down && live && t > body.up) getUp();
   if (live || mode === 'title') { world.update(dt, t, mode === 'play' ? pos : tgt.set(999, 0, 999), camera.position); if (!world) return; world.sparks?.update(dt, innerHeight * 1, camera.fov); }
   if (me && !world.car) { if (mode !== 'play') { me.pos.set(0, 0, 37); me.yaw = 0.12; me.setSpeed(0); } if (live) me.update(dt, floorAt); }
-  if (talking) { const d = Math.hypot(pos.x - talking.pos.x, pos.z - talking.pos.z); talking.look = me.hand(O).set(pos.x, pos.y + 1.6, pos.z).clone(); me.look = talking.pos.clone().setY(1.6); if (d > 4) closeTalk(); } else if (me) me.look = null;
+  if (talking) { const d = Math.hypot(pos.x - talking.pos.x, pos.z - talking.pos.z); talking.look = me.hand(O).set(pos.x, pos.y + 1.6, pos.z).clone(); (me.look ||= new THREE.Vector3()).set(talking.pos.x, talking.pos.y + 1.6, talking.pos.z); if (d > 4) closeTalk(); }
+  else if (me) { if (mode !== 'play') (me.look ||= new THREE.Vector3()).copy(camera.position); else if (!world.car && !body.air && me.speed < 4 && me.aimW <= 0) { camera.getWorldDirection(F); (me.look ||= new THREE.Vector3()).copy(pos).setY(pos.y + 1.6).addScaledVector(F, 12); } else me.look = null; }
   if (party > 0) { party -= dt; if (Math.random() < dt * 3) { const x = rand(-34, 34), z = rand(-40, 20), y = rand(22, 40); O.set(x, y, z); world.sparks?.burst(O, 90, 11, { color: [0xffc24a, 0x5fb0ff, 0xff5a9a, 0x9a6cff][Math.random() * 4 | 0], power: 3, size: 0.42, life: 1.9, grav: 3 }); G.sound('boom', 0.15); } }
   if (world.party) Sound.beat(clamp(1 - (Math.hypot(pos.x - world.party[0], pos.z - world.party[1]) - 6) / 34, 0, 1) * (mode === 'play' ? 1 : 0.25));
   look.hurt.value = damp(look.hurt.value, body.hp < 30 && world.fight ? 0.35 : 0, 2.5, dt); look.fade.value = damp(look.fade.value, fadeTo, 9, dt); if (!world.car) look.speed.value = body.dash > 0 ? 0.7 : damp(look.speed.value, 0, 8, dt);
