@@ -120,11 +120,11 @@ export function scatter(parent, gltf, places, o = {}) { // split into 64 m squar
   if (!o.whole && places.length > 6) { const cells = new Map(); for (const p of places) { const k = Math.floor(p.x / 64) + ',' + Math.floor(p.z / 64); (cells.get(k) || cells.set(k, []).get(k)).push(p); } return [...cells.values()].flatMap(c => copies(parent, gltf, c, o)); }
   return copies(parent, gltf, places, o);
 }
-function copies(parent, gltf, places, { shadow = true, mirror = true, tint = null, wind = null, env = 1 } = {}) {
+function copies(parent, gltf, places, { shadow = true, mirror = true, tint = null, wind = null, env = 1, soft = false } = {}) {
   const out = []; if (!places.length) return out; const P = new THREE.Matrix4(), R = new THREE.Matrix4(), s = new THREE.Vector3();
   gltf.scene.traverse(o => {
     if (!o.isMesh) return; let mat = o.material;
-    if (mat.transparent || mat.alphaTest || tint || wind) { mat = mat.clone(); if (o.material.transparent || o.material.alphaTest) { mat.transparent = false; mat.alphaTest = 0.4; mat.depthWrite = true; mat.side = THREE.DoubleSide; mat.alphaToCoverage = Q.msaa > 0; } if (tint) mat.color.multiply(new THREE.Color(tint)); if (wind) sway(mat, wind); }
+    if (mat.transparent || mat.alphaTest || tint || wind) { mat = mat.clone(); if (o.material.transparent || o.material.alphaTest) { mat.transparent = false; mat.alphaTest = 0.4; mat.depthWrite = true; mat.side = THREE.DoubleSide; mat.alphaToCoverage = Q.msaa > 0; } if (tint) mat.color.multiply(new THREE.Color(tint)); if (wind) sway(mat, wind, soft); }
     mat.envMapIntensity = env;
     const im = new THREE.InstancedMesh(o.geometry, mat, places.length); im.userData.keep = true;
     places.forEach((p, i) => { P.compose(PV.set(p.x, p.y || 0, p.z), QN.setFromEuler(E.set(p.rx || 0, p.ry || 0, p.rz || 0, 'YXZ')), s.setScalar(p.s || 1)); im.setMatrixAt(i, R.multiplyMatrices(P, o.matrixWorld)); });
@@ -133,7 +133,8 @@ function copies(parent, gltf, places, { shadow = true, mirror = true, tint = nul
   return out;
 }
 export const windTime = { value: 0 };
-function sway(mat, k) { mat.onBeforeCompile = s => { s.uniforms.uT = windTime; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <project_vertex>', `
+function sway(mat, k, soft) { mat.customProgramCacheKey = () => `sway${k}${soft}`; mat.onBeforeCompile = s => { if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); // both sides of a leaf card are lit like the tree it belongs to
+  s.uniforms.uT = windTime; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <project_vertex>', `
   #ifdef USE_INSTANCING
     vec3 ip = instanceMatrix[3].xyz; float bend = max(transformed.y, 0.0) * ${k.toFixed(3)};
     transformed.x += sin(uT * 1.7 + ip.x * 0.35 + ip.z * 0.2 + transformed.y) * bend; transformed.z += cos(uT * 1.3 + ip.z * 0.4) * bend * 0.6;
@@ -147,7 +148,7 @@ export function meadow(parent, { count, span = 60, height, density, tint = 0x666
     for (let i = 0; i < 4; i++) { const u = i / 3, off = lean * u * u, W = w * (1 - u * u) + 0.0008; for (const s of [-1, 1]) { P.push(x + Math.cos(f) * off - Math.sin(f) * W * s, h * u * (1 - lean * u * 0.6), z + Math.sin(f) * off + Math.cos(f) * W * s); const k = (0.3 + 0.85 * u) * l; C.push(k * (dry ? 1.5 : 1), k * (dry ? 1.15 : 1), k * (dry ? 1.1 : 1)); } if (i) { const q = o + i * 2; I.push(q - 2, q - 1, q, q, q - 1, q + 1); } }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(I);
-  const mat = new THREE.MeshStandardMaterial({ color: tint, vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, envMapIntensity: 0.8 }); sway(mat, 0.2); const wind = mat.onBeforeCompile; mat.onBeforeCompile = s => { wind(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); }; // light the blades like the ground they stand on
+  const mat = new THREE.MeshStandardMaterial({ color: tint, vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, envMapIntensity: 0.8 }); sway(mat, 0.2); mat.customProgramCacheKey = () => 'meadow'; const wind = mat.onBeforeCompile; mat.onBeforeCompile = s => { wind(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); }; // light the blades like the ground they stand on
   const m = new THREE.InstancedMesh(g, mat, count), G = Array.from({ length: count }, () => [R() * span, R() * span, 0.7 + R() * 0.9, R() * TAU]), col = new THREE.Color(), O = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0); let last = null;
   G.forEach((_, i) => m.setColorAt(i, col.setHSL(0.15 + R() * 0.08, 0.14 + R() * 0.16, 0.42 + R() * 0.26).multiplyScalar(1.2))); m.frustumCulled = false; m.receiveShadow = true; parent.add(m);
   return (px, pz) => { if (last && Math.hypot(px - last[0], pz - last[1]) < 3) return; last = [px, pz]; let n = 0;

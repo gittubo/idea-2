@@ -25,6 +25,16 @@ To run it, serve this folder (`npx serve aethra`) and open `/game.html`. Models 
 
 Oblivion's machines are original models made in Blender. Open `blender/drone.blend` or `blender/warden.blend` (Blender 5.3 or newer) to look at them or change them. `blender/machine.py` builds both from scratch, and `sh blender/pack.sh` rebuilds them and packs them for the game. That overwrites the `.blend` files, so save hand edits under a new name.
 
+Veladara's scenery is made in Blender too. `sh blender/pack_valley.sh [mountains flora ruins]` rebuilds and packs it (set `BLENDER` as above).
+
+| Script | Makes | Notes |
+|---|---|---|
+| `mountains.py` | `mountains.js`, `valley.js` | Rock is pushed up while simulated rivers cut it down. `valley.js` is the height map the walkable ground follows, so it meets the far mountains. |
+| `flora.py` | `flora.js` | Two pines, their far-away version, daisies, lupins, poppies, a shrub. |
+| `ruins.py` | `ruins.js` | Arches, columns, a wall, a standing stone, three mossy rocks. One shared texture. |
+
+Each script saves an editable `.blend` beside it. The flower and pine cards come from modelled needles and petals, kept hidden in `flora.blend`.
+
 ### Credits for the game
 
 - People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced. `hd*.js` are the sharper copies used for the player, `p*.js` the lighter ones for the crowd.
