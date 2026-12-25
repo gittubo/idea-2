@@ -21,6 +21,10 @@ On foot: WASD to move, Shift to sprint, hold X to walk, Space to jump. The full 
 
 To run it, serve this folder (`npx serve aethra`) and open `/game.html`. Models are stored as base64 `.js` files because the hosting page does not accept `.glb`.
 
+### Blender
+
+Oblivion's machines are original models made in Blender. Open `blender/drone.blend` or `blender/warden.blend` (Blender 5.3 or newer) to look at them or change them. `blender/machine.py` builds both from scratch, and `sh blender/pack.sh` rebuilds them and packs them for the game. That overwrites the `.blend` files, so save hand edits under a new name.
+
 ### Credits for the game
 
 - People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced. `hd*.js` are the sharper copies used for the player, `p*.js` the lighter ones for the crowd.
