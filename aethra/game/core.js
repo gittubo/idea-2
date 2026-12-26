@@ -1,7 +1,7 @@
 // The Core: the Arrival Plaza at dusk. Safe zone, social hub and the way to every other world.
 import * as THREE from 'three';
 import { TAU, rand, pick, Q, Solids, model, surface, setSky, setBloom, look, reflective, useMirror, tex, sun, hemi } from './engine.js';
-import { Batch, boxG, taper, arcG, sweep, hull, glow, facade, shopfront, sign, gate, emblem, scatter, seeded, windTime, Sparks, dispose, dot } from './kit.js';
+import { Batch, boxG, taper, arcG, sweep, hull, glow, facade, skinned, sign, gate, emblem, scatter, seeded, windTime, Sparks, dispose, dot } from './kit.js';
 import { Crowd, CAST, loadPerson } from './people.js';
 
 export const GATES = {
@@ -15,7 +15,9 @@ export async function buildCore(G) {
   const root = new THREE.Group(), solids = new Solids(), R = seeded(11), things = [];
   const img = p => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = p; });
   const need = Math.min(CAST.length, Q.name === 'low' ? 5 : Q.name === 'medium' ? 8 : CAST.length);
-  const [floorM, tree, docks, gatesArt, earth, folk, cafe, planter, cart] = await Promise.all([
+  const wallTex = n => Promise.all(['color', 'normal', 'orm'].map((k, i) => tex(`assets/core/${n}_${k}.webp`, { srgb: !i }))), v = n => model(n, `assets/core/${n}.js`);
+  const [flora, city, shopKit, wStone, wBrick, wCurtain, wFins, wTrim, floorM, tree, docks, gatesArt, earth, folk, cafe, planter, cart] = await Promise.all([
+    model('flora', 'assets/veladara/flora.js'), v('city'), v('shops'), ...['stone', 'brick', 'curtain', 'fins', 'trim'].map(wallTex),
     surface('granite_tile', 1, { color: 0x3b404c, metalness: 0, roughness: 0.85, envMapIntensity: 0.3 }), model('tree_mid'), img('world/space-docks.jpg'), img('world/world-gates.jpg'),
     tex('planets/2k_earth_daymap.jpg'), Promise.all(Array.from({ length: need }, (_, i) => loadPerson(i))),
     model('cafe'), model('planter'), model('cart')
@@ -26,7 +28,13 @@ export async function buildCore(G) {
   const steel = hull(0x8d96a8), dark = hull(0x3a4150), pale = hull(0xc3cad6, { metalness: 0.55 }), blue = glow(0x4fa8ff, 3.2), warm = glow(0xffb870, 2.6), violet = glow(0x9a5cff, 3), glass = new THREE.MeshStandardMaterial({ color: 0x9fc4ff, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
   for (const m of [steel, dark, pale]) m.side = THREE.DoubleSide;
   const wins = [1, 2, 3].map(s => facade({ seed: s, lit: [0.5, 0.36, 0.42][s - 1], warm: [0.7, 0.45, 0.6][s - 1], cols: [10, 14, 8][s - 1], wall: ['#5d5a57', '#7a6f62', '#4a5058'][s - 1] })); wins.forEach(m => { m.side = THREE.DoubleSide; });
-  const shops = [shopfront(5, 210), shopfront(9, 285)]; shops.forEach(m => { m.side = THREE.DoubleSide; });
+  /* walls, towers and shops modelled in Blender (blender/facades.py, city.py, shops.py) */
+  const skins = { // openings must match blender/facades.py
+    stone: skinned('stone', wStone, { seed: 1, cols: 4, lo: [0.22, 0.2], hi: [0.78, 0.8], lit: 0.4, warm: 0.7, power: 1.25, tint: 0xb3aa9f }), brick: skinned('brick', wBrick, { seed: 2, cols: 4, lo: [0.24, 0.22], hi: [0.76, 0.8], lit: 0.44, warm: 0.85, power: 1.25, tint: 0xc9bdb6 }),
+    curtain: skinned('curtain', wCurtain, { seed: 3, cols: 8, lo: [0.04, 0.25], hi: [0.96, 0.97], lit: 0.36, warm: 0.4, power: 1.1, metal: 0.5 }), fins: skinned('fins', wFins, { seed: 4, cols: 8, lo: [0.16, 0.12], hi: [0.84, 0.9], lit: 0.38, warm: 0.6, power: 1.2 }),
+    trim: new THREE.MeshStandardMaterial({ map: wTrim[0], normalMap: wTrim[1], roughnessMap: wTrim[2] }), metal: new THREE.MeshStandardMaterial({ color: 0x9aa4b4, metalness: 0.85, roughness: 0.38 }), dark: new THREE.MeshStandardMaterial({ color: 0x232a36, metalness: 0.7, roughness: 0.45 }), blue, warm };
+  if (!city.flipped) { city.flipped = true; city.scene.traverse(o => { if (!o.isMesh) return; o.kind = o.material.name; const u = o.geometry.attributes.uv; for (let i = 0; i < u.count; i++) u.setY(i, 1 - u.getY(i)); }); }
+  const part = (n, swap = {}) => { const g = city.scene.getObjectByName(n), scene = new THREE.Group(); g.updateMatrixWorld(true); g.traverse(o => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry, skins[swap[o.kind] || o.kind]); scene.add(m); } }); scene.updateMatrixWorld(true); return { scene }; };
   const B = new Batch(), Far = new Batch();
 
   /* ground */
@@ -40,12 +48,7 @@ export async function buildCore(G) {
 
   /* the tower */
   const tz = -104;
-  for (let k = 0; k < 4; k++) B.add(wins[k % 3], taper(26 - k * 5, 26 - k * 5, 21 - k * 5, 21 - k * 5, 74, 32), 0, 18 + k * 66, tz, k * 0.39);
-  for (let k = 0; k < 10; k++) { const a = k / 10 * TAU + 0.31, h = [250, 170, 205, 140, 228][k % 5], r = 17.5; B.add(steel, taper(6.5, 9, 0.7, 1.4, h, 10, -7), Math.sin(a) * r, 8, tz + Math.cos(a) * r, a); B.add(blue, taper(0.35, 0.3, 0.12, 0.12, h * 0.94, 10, -7), Math.sin(a) * (r + 4.6), 10, tz + Math.cos(a) * (r + 4.6), a); }
-  for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, h = 46 + (k * 37 % 34), r = 29; B.add(k % 2 ? dark : wins[k % 3], taper(8, 9, 1.6, 2.4, h, k % 2 ? 10 : 32, -9), Math.sin(a) * r, 6, tz + Math.cos(a) * r, a); }
-  B.add(steel, new THREE.CylinderGeometry(0.4, 3, 60, 8), 0, 318, tz); B.add(blue, new THREE.CylinderGeometry(0.15, 0.7, 40, 6), 0, 356, tz);
-  for (const [r0, r1, y0, y1, m] of [[0, 45, 0, 7, dark], [0, 42, 7, 13, wins[0]], [0, 46, 13, 15, steel], [0, 36, 15, 21, wins[1]], [0, 39, 21, 22.6, pale]]) B.add(m, arcG(r0, r1, 0, TAU, y0, y1, m === wins[0] || m === wins[1] ? 32 : 8, r1 - (m === dark ? 1.5 : 0)), 0, 0, tz);
-  for (const [r, y] of [[46.05, 14], [39.05, 21.8], [44, 6.9]]) B.add(blue, arcG(r, r + 0.12, 0, TAU, y - 0.14, y + 0.14), 0, 0, tz);
+  scatter(root, part('core'), [{ x: 0, z: tz }], { whole: true, env: 0.75 });
   // entrance: nested arches round a violet light
   const arch = (w, h, t, d, mat, z) => { const s = new THREE.Shape(), o = (k, p) => { p.moveTo(-w / 2 - k, 0); p.lineTo(-w / 2 - k, h * 0.55 + k * 0.4); p.lineTo(-w / 4 - k * 0.4, h + k); p.lineTo(w / 4 + k * 0.4, h + k); p.lineTo(w / 2 + k, h * 0.55 + k * 0.4); p.lineTo(w / 2 + k, 0); }; o(t, s); s.closePath(); const q = new THREE.Path(); o(0, q); q.closePath(); s.holes.push(q); const e = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }), u = e.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) / 8, u.getY(i) / 8); B.add(mat, e, 0, 0, z); };
   for (let k = 0; k < 6; k++) { arch(19 - k * 1.7, 19 - k * 1.5, 1.5, 1.6, k % 2 ? dark : steel, -51.5 - k * 1.25); arch(18.9 - k * 1.7, 18.95 - k * 1.5, 0.16, 0.2, k % 2 ? violet : blue, -49.85 - k * 1.25); }
@@ -62,21 +65,20 @@ export async function buildCore(G) {
   ribbon(Array.from({ length: 26 }, (_, i) => { const u = i / 25, a = -u * TAU * 1.05 - 0.6, r = 118 - u * 34; return new THREE.Vector3(Math.sin(a) * r, 44 + u * 70, tz - 10 + Math.cos(a) * r * 0.8); }));
 
   /* curved buildings on both sides */
+  const pane = new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 0.04, transparent: true, opacity: 0.1, envMapIntensity: 0.6, depthWrite: false });
+  const stalls = [[], [], [], [], [], []];
   for (const s of [-1, 1]) {
-    const a0 = s * 0.98, a1 = s * 2.42, A = [Math.min(a0, a1), Math.max(a0, a1)], arc = (r0, r1, y0, y1, k, top) => arcG(r0, r1, A[0], A[1], y0, y1, k, top);
-    const sh = arcG(62, 62.3, A[0], A[1], 0.4, 5.4, 1), u = sh.attributes.uv; const L = (A[1] - A[0]) * 62; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) / 16, u.getY(i) / 5); B.add(shops[s < 0 ? 0 : 1], sh);
-    B.add(dark, arc(61.6, 80, 0, 0.45, 8)); B.add(steel, arc(58.6, 80, 5.4, 6.5, 8)); B.add(pale, arc(58.4, 58.9, 6.5, 6.75, 8)); B.add(blue, arc(58.35, 58.5, 5.85, 6, 8)); B.add(warm, arc(59.6, 59.75, 5.32, 5.4, 8));
-    B.add(wins[2], arc(64.5, 80, 6.5, 13.4, 32)); B.add(steel, arc(60.4, 80, 13.4, 14.8, 8)); B.add(blue, arc(60.15, 60.4, 13.9, 14.05, 8));
-    B.add(wins[1], arc(68, 80, 14.8, 25, 32)); B.add(steel, arc(64.5, 82, 25, 26.8, 8)); B.add(warm, arc(64.2, 64.5, 25.7, 25.85, 8));
-    for (const [r, y] of [[58.75, 6.75], [60.6, 14.8], [64.8, 26.8]]) { const g1 = new THREE.Mesh(arcG(r, r + 0.04, A[0], A[1], y, y + 0.95), glass); g1.layers.set(1); root.add(g1); B.add(pale, arcG(r - 0.03, r + 0.07, A[0], A[1], y + 0.95, y + 1.02)); }
-    for (let k = 0; k <= 14; k++) { const a = A[0] + (A[1] - A[0]) * k / 14, [x, z] = at(a, 60.3); B.add(k % 2 ? steel : dark, taper(0.55, 1.6, 0.9, 3.4, 5.4, 8), x, 0, z, a); if (k % 2) B.add(blue, boxG(0.07, 4.2, 0.07), x - Math.sin(a) * 0.95, 2.6, z - Math.cos(a) * 0.95, a); }
+    const c0 = s * 1.7; scatter(root, part('plaza', s < 0 ? { stone: 'brick' } : {}), [{ x: 0, z: 0, ry: c0 }], { whole: true, env: 0.7 });
+    const g1 = new THREE.Mesh(arcG(62.25, 62.28, c0 - 0.72, c0 + 0.72, 0.45, 4.15), pane); g1.layers.set(1); root.add(g1);
+    for (let k = 0; k < 12; k++) { const a = c0 + (k - 5.5) * 0.12, [x, z] = at(a, 62.36); (stalls[(k * 5 + (s > 0 ? 2 : 0) + (k > 5) * 3) % 6]).push({ x, z, y: 0.12, ry: a + Math.PI }); }
     solids.bound ||= null;
     // big curved screens
     const mid = s * 1.62, sg = arcG(62.6, 62.9, mid - 0.3, mid + 0.3, 14.2, 25.2, 1), su = sg.attributes.uv, sp = sg.attributes.position; for (let i = 0; i < su.count; i++) { const a = Math.atan2(sp.getX(i), sp.getZ(i)); su.setXY(i, 1 - (a - (mid - 0.3)) / 0.6, (sp.getY(i) - 14.2) / 11); }
     const scr = sign(s < 0 ? ['EXPLORE', 'FIGHT', 'RACE', 'DISCOVER'] : ['YOUR', 'JOURNEY', 'BEGINS HERE'], { w: 37, h: 11, px: 42, img: s < 0 ? docks : gatesArt, crop: s < 0 ? [0.18, 0.2, 0.42, 0.24] : [0.36, 0.03, 0.42, 0.25], logo: s > 0, power: 1.25 }); scr.side = THREE.DoubleSide; const sm = new THREE.Mesh(sg, scr); root.add(sm); B.add(dark, arcG(63, 64.8, mid - 0.32, mid + 0.32, 13.6, 25.8));
-    const name = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.5), sign([s < 0 ? 'THE VIRTUAL UNIVERSE' : 'WORLD GATES'], { w: 15, h: 1.5, px: 64, bg: 'rgba(5,9,20,1)', power: 1.5 })); const [nx, nz] = at(mid, 58.2); name.position.set(nx, 7.6, nz); name.rotation.y = mid + Math.PI; root.add(name);
+    const name = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.5), sign([s < 0 ? 'THE VIRTUAL UNIVERSE' : 'WORLD GATES'], { w: 15, h: 1.5, px: 64, bg: 'rgba(5,9,20,1)', power: 1.5 })); const [nx, nz] = at(mid, 60.7); name.position.set(nx, 7.7, nz); B.add(dark, boxG(15.4, 1.9, 0.3), ...(([x, z]) => [x, 7.7, z])(at(mid, 60.9)), mid); name.rotation.y = mid + Math.PI; root.add(name);
   }
-  solids.bound = (p, r) => { const d = Math.hypot(p.x, p.z), a = Math.abs(Math.atan2(p.x, p.z)), lim = (a > 0.98 && a < 2.42 ? 59.2 : 57.4) - r; if (d <= lim) return false; p.x *= lim / d; p.z *= lim / d; return true; };
+  { const shopM = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); ['coffee', 'wear', 'books', 'florist', 'arcade', 'shoes'].forEach((n, i) => { const o = shopKit.scene.getObjectByName('shop_' + n); shopM.map = o.material.map; const scene = new THREE.Group(); scene.add(new THREE.Mesh(o.geometry, shopM)); scene.updateMatrixWorld(true); for (const d of [-1, 1]) scatter(root, { scene }, stalls[i].filter(q => q.x * d > 0), { whole: true, shadow: false, mirror: Q.name === 'high' }); }); } // their light is already in the picture
+  solids.bound = (p, r) => { const d = Math.hypot(p.x, p.z), a = Math.abs(Math.atan2(p.x, p.z)), k = THREE.MathUtils.smoothstep(a, 0.98, 1.05) * (1 - THREE.MathUtils.smoothstep(a, 2.35, 2.42)), lim = 57.4 + 3.7 * k - r; if (d <= lim) return false; p.x *= lim / d; p.z *= lim / d; return true; };
 
   /* arrivals terrace behind you: a rail over the city */
   B.add(steel, arcG(57.6, 63, -0.98, 0.98, -3, 0.35)); { const g1 = new THREE.Mesh(arcG(58, 58.05, -0.98, 0.98, 0.35, 1.2), glass); g1.layers.set(1); root.add(g1); } B.add(pale, arcG(57.9, 58.15, -0.98, 0.98, 1.2, 1.3)); B.add(blue, arcG(57.5, 57.6, -0.98, 0.98, 0.12, 0.2)); B.add(dark, arcG(0, 96, 0, TAU, -30, -0.05));
@@ -107,7 +109,7 @@ export async function buildCore(G) {
   /* street life outside the shops: cafe tables, planters, a coffee cart */
   { const party = at(-1.5, 40), free = (x, z, r) => !gateList.some(g => Math.hypot(g.x - x, g.z - z) < 7 + r) && !spots.some(([a, b]) => Math.hypot(a - x, b - z) < 3.4 + r) && Math.hypot(party[0] - x, party[1] - z) > 12 + r, tables = [], pots = [];
     for (const s of [-1, 1]) for (let k = 0; k < 13; k++) { const a = s * (1.06 + k * 0.105), [x, z] = at(a, 55.2 + (k % 2) * 0.9); if (k % 3 === 2 ? free(x, z, 0) : free(x, z, 0.8)) { if (k % 3 === 2) { const [u, v] = at(a, 57); pots.push({ x: u, z: v, ry: a, s: 1.35 }); solids.box(u, v, 1.7, 0.65, 0.8, { ry: a }); } else { tables.push({ x, z, ry: a + 1.2 + R() * 1.4, s: 1.06 }); solids.post(x, z, 0.75, 0.8); } } }
-    scatter(root, cafe, tables); scatter(root, planter, pots); for (const a of [1.28, -1.9]) { const [x, z] = at(a, 50.5); if (free(x, z, 1.2)) { scatter(root, cart, [{ x, z, ry: a + 0.35, s: 1.1 }]); solids.box(x, z, 2.5, 1.2, 1.9, { ry: a + 0.35 }); } } }
+    scatter(root, cafe, tables); scatter(root, planter, pots); scatter(root, { scene: flora.scene.getObjectByName('shrub') }, pots.flatMap(p => [-0.4, 0.4].map(k => ({ x: p.x + Math.cos(p.ry) * k, z: p.z - Math.sin(p.ry) * k, y: 0.42, s: 0.62, ry: p.x + k * 3 }))), { whole: true, wind: 0.03, soft: true, tint: 0x9a9c7c }); for (const a of [1.28, -1.9]) { const [x, z] = at(a, 50.5); if (free(x, z, 1.2)) { scatter(root, cart, [{ x, z, ry: a + 0.35, s: 1.1 }]); solids.box(x, z, 2.5, 1.2, 1.9, { ry: a + 0.35 }); } } }
 
   /* party corner */
   const [px, pz] = at(-1.5, 40), tiles = new THREE.InstancedMesh(boxG(1.44, 0.1, 1.44), new THREE.MeshBasicMaterial(), 64), tm = new THREE.Matrix4(), tc = new THREE.Color(); for (let i = 0; i < 64; i++) tiles.setMatrixAt(i, tm.makeTranslation(px + (i % 8 - 3.5) * 1.5, 0.04, pz + ((i >> 3) - 3.5) * 1.5)); for (let i = 0; i < 64; i++) tiles.setColorAt(i, tc.set(0)); root.add(tiles);
@@ -119,7 +121,9 @@ export async function buildCore(G) {
   const [ux, uz] = at(-0.42, 25); B.add(dark, taper(2.6, 1, 2.1, 0.7, 1.05), ux, 0, uz, -0.42); B.add(blue, boxG(2.2, 0.05, 0.05), ux - 0, 0.2, uz - 0.52, -0.42); solids.box(ux, uz, 2.6, 1.1, 1.4, { ry: -0.42 }); const us = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.3), sign(['UPGRADES', ['Powers and car', 0.55]], { w: 2.4, h: 1.3, bg: 'rgba(8,30,70,.8)' })); us.position.set(ux, 1.95, uz); us.rotation.y = 0.4; root.add(us); const ub = us.clone(); ub.rotation.y += Math.PI; root.add(ub); things.push({ x: ux, z: uz, r: 2.8, label: 'Open upgrades', fn: () => G.upgrades() });
 
   /* the city beyond */
-  for (let k = 0; k < (Q.name === 'low' ? 110 : 230); k++) { const a = R() * TAU, r = 150 + Math.pow(R(), 0.8) * 620, [x, z] = at(a, r); if (Math.hypot(x, z - tz) < 135) continue; const h = 45 + R() * 90 + (R() < 0.2 ? R() * 190 : 0), w = 18 + R() * 24, d = 18 + R() * 24, m = wins[k % 3], y = -60, ry = R() * 3; if (R() < 0.45) { Far.add(m, taper(w, d, w * 0.55, d * 0.55, h + 40, 32), x, y, z, ry); } else { Far.add(m, taper(w, d, w, d, h, 32), x, y, z, ry); Far.add(m, taper(w * 0.7, d * 0.7, w * 0.6, d * 0.6, h * 0.45, 32), x, y + h, z, ry); } if (R() < 0.3) Far.add(R() < 0.7 ? blue : warm, boxG(0.8, 26, 0.8), x, y + h * 1.45 + 10, z); }
+  { const kinds = ['t_deco', 't_slab', 't_brick', 't_round', 't_twin', 't_twist', 't_homes'], lots = kinds.map(() => []), taken = [];
+    for (let i = 0; i < 4000 && taken.length < (Q.name === 'low' ? 110 : 210); i++) { const a = R() * TAU, r = 185 + Math.pow(R(), 0.8) * 600, [x, z] = at(a, r); if (Math.hypot(x, z - tz) < 150 || taken.some(q => Math.hypot(q[0] - x, q[1] - z) < 47)) continue; taken.push([x, z]); let k = Math.floor(R() * 7); if (r < 270 && R() < 0.7) k = 2 + 4 * (R() < 0.5); if (r > 420 && k === 2) k = 3; lots[k].push({ x, z, y: -60, s: 0.85 + R() * (r < 330 ? 0.15 : 0.5), ry: Math.floor(R() * 4) * Math.PI / 2 + 0.22 }); }
+    kinds.forEach((n, i) => { const m = part(n); for (const d of [-1, 1]) scatter(root, m, lots[i].filter(q => q.z * d > 0), { whole: true, shadow: false, env: 0.7, mirror: Q.name !== 'low' }); }); } // two halves, so the half behind you costs nothing
   Far.add(new THREE.MeshStandardMaterial({ color: 0x141a28, roughness: 0.35, metalness: 0.5 }), new THREE.CircleGeometry(1500, 48).rotateX(-Math.PI / 2), 0, -61, 0);
   B.build(root); Far.build(root, { shadow: false });
 

@@ -40,14 +40,15 @@ export function glow(color, power = 3) { const m = new THREE.MeshBasicMaterial({
 // a wall of windows. One tile is 32 x 32 m: 8 floors of 4 m
 const kept = new Map(), once = (k, f) => kept.get(k) || kept.set(k, f()).get(k);
 export const facade = (o = {}) => once('f' + JSON.stringify(o), () => makeFacade(o));
-function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, wall = '#6d675f', tint = 0xffffff, power = 1.5, shop = false } = {}) {
-  const S = 1024, R = seeded(seed), F = shop ? 1 : 8, TW = shop ? 16 : 32, FH = shop ? 5 : 4, lo = shop ? 'vec2(0.02, 0.05)' : 'vec2(0.1, 0.18)', hi = shop ? 'vec2(0.98, 0.93)' : 'vec2(0.9, 0.8)', fh = S / F, cw = S / cols, a = cw * 0.1;
-  const col = cv(S, S, g => { g.fillStyle = wall; g.fillRect(0, 0, S, S); for (let i = 0; i < 2600; i++) { g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)'; const s = 4 + R() * 50; g.fillRect(R() * S, R() * S, s, s * (0.2 + R())); }
+function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, wall = '#6d675f', tint = 0xffffff, power = 1.5, shop = false, skin = null, lo: wLo, hi: wHi, metal = 0, key = '' } = {}) { // skin: colour, bumps and roughness photographed from a wall modelled in Blender (16 x 16 m, 4 floors)
+  const v2 = a => `vec2(${a[0].toFixed(3)}, ${a[1].toFixed(3)})`, S = 1024, R = seeded(seed), F = shop ? 1 : skin ? 4 : 8, TW = shop || skin ? 16 : 32, FH = shop ? 5 : 4, lo = skin ? v2(wLo) : shop ? 'vec2(0.02, 0.05)' : 'vec2(0.1, 0.18)', hi = skin ? v2(wHi) : shop ? 'vec2(0.98, 0.93)' : 'vec2(0.9, 0.8)', fh = S / F, cw = S / cols, a = cw * 0.1;
+  const col = skin ? null : cv(S, S, g => { g.fillStyle = wall; g.fillRect(0, 0, S, S); for (let i = 0; i < 2600; i++) { g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)'; const s = 4 + R() * 50; g.fillRect(R() * S, R() * S, s, s * (0.2 + R())); }
     for (let f = 0; f < F; f++) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, f * fh, S, 3); g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(0, f * fh + 3, S, 2); } for (let c = 0; c < cols; c += 2) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(c * cw - 1, 0, 3, S); }
     for (let f = 0; f < F; f++) for (let c = 0; c < cols; c++) { if (shop) continue; const x = c * cw + a, y = f * fh + fh * 0.2, w = cw - a * 2, h = fh * 0.62; for (let i = 0; i < 4; i++) { const q = g.createLinearGradient(0, y + h, 0, y + h + 34); q.addColorStop(0, 'rgba(20,16,12,.22)'); q.addColorStop(1, 'rgba(20,16,12,0)'); g.fillStyle = q; g.fillRect(x + R() * w, y + h, 3 + R() * 9, 34); } g.fillStyle = '#d5d2cc'; g.fillRect(x - 5, y + h, w + 10, 5); g.fillStyle = '#10141b'; g.fillRect(x, y, w, h); } });
-  const m = new THREE.MeshStandardMaterial({ map: ct(col, true), color: tint, roughness: 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: power });
+  const m = new THREE.MeshStandardMaterial({ ...(skin ? { map: skin[0], normalMap: skin[1], roughnessMap: skin[2], aoMap: skin[2] } : { map: ct(col, true) }), color: tint, roughness: skin ? 1 : 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: power });
   // rooms: the view ray carries on through the glass into a box behind each window, so rooms shift as you move past
-  m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+  m.onBeforeCompile = s => { if (skin) s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_INSTANCING\n vMapUv += floor(fract(instanceMatrix[3].xz * vec2(0.137, 0.219)) * 40.0);\n#endif'); // every copy of a tower has its own lights on
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       vec3 roomE = vec3(0.0); float glassK = 0.0; float hr(vec3 p){ p = fract(p * vec3(0.1031, 0.1130, 0.1373)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`)
     .replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 g = vMapUv * vec2(${cols.toFixed(1)}, ${F.toFixed(1)}), id = floor(g), f = g - id; vec2 cell = vec2(${(TW / cols).toFixed(3)}, ${FH.toFixed(1)}), lo = ${lo}, hi = ${hi};
@@ -72,12 +73,13 @@ function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, wall = '#6d67
         float bl = ${shop ? '0.0' : '1.0'} * step(1.0 - 0.75 * s3 * step(0.45, s2), (q.y - lo.y) / (hi.y - lo.y)); c = mix(c, vec3(0.55, 0.52, 0.47) * (0.55 + 0.45 * step(0.3, fract(q.y * 34.0))), bl * 0.9);
         float mull = step(abs(q.x - 0.5) * cell.x, 0.035) + ${shop ? '0.0' : 'step(abs(q.y - 0.62) * cell.y, 0.03)'};
         vec3 room = c * lamp * mix(0.012, 1.0, on), avg = lamp * 0.42 * on; room = mix(room, avg, farK); gl = mix(gl, 1.0, farK); mull = min(mull, 1.0) * (1.0 - farK);
-        glassK = win * gl * (1.0 - mull); roomE = room * glassK; vec3 side = diffuseColor.rgb; // reveal: the thickness of the wall round the glass
-        vec3 wallTex = texture2D(map, vec2(floor(vMapUv.x * ${cols.toFixed(1)}) / ${cols.toFixed(1)} + 0.004, vMapUv.y)).rgb * diffuse; diffuseColor.rgb = mix(diffuseColor.rgb, mix(wallTex * 0.55, vec3(0.012, 0.016, 0.022), max(glassK, 0.0)), win); if (mull > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05), win * gl * mull); }`)
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.05, glassK);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = 0.0;')
+        ${skin ? `vec4 pane = textureGrad(map, mix((id + q) / vec2(${cols.toFixed(1)}, 4.0), vMapUv, farK), dFdx(vMapUv), dFdy(vMapUv)); vec3 jamb = textureGrad(map, vec2((id.x + 0.06) / ${cols.toFixed(1)}, vMapUv.y), dFdx(vMapUv), dFdy(vMapUv)).rgb * 0.5; glassK = win * gl * (1.0 - pane.a); roomE = room * glassK; diffuseColor.rgb = mix(diffuseColor.rgb, mix(jamb, pane.rgb, gl) * diffuse, win); }` : `glassK = win * gl * (1.0 - mull); roomE = room * glassK; vec3 side = diffuseColor.rgb; // reveal: the thickness of the wall round the glass
+        vec3 wallTex = texture2D(map, vec2(floor(vMapUv.x * ${cols.toFixed(1)}) / ${cols.toFixed(1)} + 0.004, vMapUv.y)).rgb * diffuse; diffuseColor.rgb = mix(diffuseColor.rgb, mix(wallTex * 0.55, vec3(0.012, 0.016, 0.022), max(glassK, 0.0)), win); if (mull > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05), win * gl * mull); }`}`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.05, glassK);').replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = ${metal.toFixed(2)} * (1.0 - glassK);`)
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= roomE;'); };
-  m.customProgramCacheKey = () => `f${seed},${cols},${lit},${warm},${shop}`; return m;
+  m.customProgramCacheKey = () => `f${seed},${cols},${lit},${warm},${shop},${key}`; return m;
 }
+export const skinned = (name, skin, o) => once('k' + name + JSON.stringify(o), () => makeFacade({ ...o, skin, key: name }));
 // shops: the same trick with deeper rooms, shelves of goods and display tables. One tile is 16 m wide, 5 m high
 export const shopfront = (seed, hue = 210) => once('s' + seed + hue, () => makeFacade({ seed, lit: 1.1, warm: 0.7, cols: 4, wall: '#23262c', power: 1.15, shop: true }));
 

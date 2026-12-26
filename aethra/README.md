@@ -35,6 +35,14 @@ Veladara's scenery is made in Blender too. `sh blender/pack_valley.sh [mountains
 
 Each script saves an editable `.blend` beside it. The flower and pine cards come from modelled needles and petals, kept hidden in `flora.blend`.
 
+The Core's buildings: `sh blender/pack_core.sh [facades city shops]` (`city` uses the wall pictures from `facades`; to run it alone, point `TMP_OUT` at a folder that has them).
+
+| Script | Makes | Notes |
+|---|---|---|
+| `facades.py` | `assets/core/*.webp` | Four modelled walls (stone, brick, glass, metal fins) and a plain trim, photographed as 16 x 16 m tiles. The see-through part of the colour picture is the glass. Window sizes must match `skins` in `game/core.js`. |
+| `city.py` | `city.js` | Seven skyscrapers, the Core tower and one curved plaza building. |
+| `shops.py` | `shops.js` | Six furnished shops with their light baked in. Players can look in but not go in. |
+
 ### Credits for the game
 
 - People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced. `hd*.js` are the sharper copies used for the player, `p*.js` the lighter ones for the crowd.
