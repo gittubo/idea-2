@@ -153,6 +153,8 @@ function copies(parent, gltf, places, { shadow = true, mirror = true, tint = nul
   return out;
 }
 export const windTime = { value: 0 };
+// rock detail laid on from three sides, so steep faces don't stretch; crag3 keeps only its light and dark
+export const triplanar = 'vec3 tri3(sampler2D s, vec3 p, vec3 n, float b){ vec3 a = pow(abs(n), vec3(3.0)); a /= a.x + a.y + a.z; return texture2D(s, p.zy, b).rgb * a.x + texture2D(s, p.xz, b).rgb * a.y + texture2D(s, p.xy, b).rgb * a.z; } vec3 crag3(sampler2D s, vec3 p, vec3 n){ vec3 d = tri3(s, p * 0.11, n, 0.0) / (tri3(s, p * 0.11, n, 12.0) + 0.02), e = tri3(s, p * 0.023, n, 0.0) / (tri3(s, p * 0.023, n, 12.0) + 0.02); return mix(vec3(1.0), d, 0.55) * mix(vec3(1.0), e, 0.5); }';
 function sway(mat, k, soft) { mat.customProgramCacheKey = () => `sway${k}${soft}`; mat.onBeforeCompile = s => { if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); // both sides of a leaf card are lit like the tree it belongs to
   s.uniforms.uT = windTime; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <project_vertex>', `
   #ifdef USE_INSTANCING
@@ -184,6 +186,19 @@ export function terrain(h, size, seg, mat, uv = 3) {
   const n = seg + 1, c = size / seg, half = size / 2; // height of the drawn triangles, so feet meet what you see
   const at = (x, z) => { const a = clamp((x + half) / c, 0, seg - 1e-4), b = clamp((z + half) / c, 0, seg - 1e-4), i = Math.floor(a), j = Math.floor(b), f = a - i, e = b - j, p0 = H[j * n + i], p1 = H[j * n + i + 1], p2 = H[(j + 1) * n + i], p3 = H[(j + 1) * n + i + 1]; return f + e <= 1 ? p0 + (p1 - p0) * f + (p2 - p0) * e : p3 + (p2 - p3) * (1 - f) + (p1 - p3) * (1 - e); };
   return { mesh, at };
+}
+
+/* ---------- walking into things ---------- */
+// solid plan of a scanned building: its surface is sampled into columns, each from its lowest to its highest point
+export function solidFrom(solids, gltf, pl, ground, cell = 1) {
+  const P = new THREE.Matrix4().compose(new THREE.Vector3(pl.x, pl.y, pl.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pl.ry, 0)), new THREE.Vector3().setScalar(pl.s)), cols = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), p = new THREE.Vector3(), M = new THREE.Matrix4();
+  gltf.scene.traverse(m => {
+    if (!m.isMesh) return; M.multiplyMatrices(P, m.matrixWorld); const pos = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : pos.count, v = (o, i) => o.fromBufferAttribute(pos, ix ? ix.getX(i) : i).applyMatrix4(M);
+    for (let t = 0; t < n; t += 3) { v(a, t); v(b, t + 1); v(c, t + 2); const k = clamp(Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / (cell * 0.6)), 1, 40);
+      for (let i = 0; i <= k; i++) for (let j = 0; j <= k - i; j++) { p.copy(a).multiplyScalar(1 - (i + j) / k).addScaledVector(b, i / k).addScaledVector(c, j / k); const g = ground(p.x, p.z); if (p.y < g + 0.4) continue; const key = Math.floor(p.x / cell) + ',' + Math.floor(p.z / cell), e = cols.get(key); if (e) { e[0] = Math.min(e[0], p.y); e[1] = Math.max(e[1], p.y); } else cols.set(key, [p.y, p.y]); } }
+  });
+  for (const [k, [y0, y1]] of cols) { const [i, j] = k.split(',').map(Number), x = (i + 0.5) * cell, z = (j + 0.5) * cell; if (y0 > ground(x, z) + 2.2) continue; solids.box(x, z, cell, cell, y1, { y0: y0 < ground(x, z) + 1.9 ? -50 : y0 }); }
+  return cols.size;
 }
 
 /* ---------- a World Gate: metal ring, swirling light, a view of the world behind ---------- */

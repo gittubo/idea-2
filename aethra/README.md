@@ -45,6 +45,8 @@ The Core's buildings: `sh blender/pack_core.sh [facades city shops]` (`city` use
 
 Velocity's city: `sh blender/pack_street.sh` runs `street.py`, which needs the wall pictures and the shops, so build those first with `TMP_OUT` set to the same folder for both commands. It makes `assets/velocity/street.js`: six street blocks, light versions of the six shops, the grandstand, gantry, lamp, fence post, railway and train. The skyline reuses The Core's seven towers. `build.py` holds the walls, ledges and beams that `city.py` and `street.py` share.
 
+Oblivion's land: `sh blender/pack_volcano.sh [volcano basalt]`. `volcano.py` shapes the crater, four volcanoes and the lava streams; `basin.js` is the height map the walkable ground follows, so it meets the far land. `basalt.py` makes the columns, cliffs, boulders, broken crust, wrecked tower and buried rib, with two shared sets of baked pictures (about three minutes). `land.py` holds the erosion and noise that `mountains.py` and `volcano.py` share.
+
 ### Credits for the game
 
 - People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced. `hd*.js` are the sharper copies used for the player, `p*.js` the lighter ones for the crowd.
