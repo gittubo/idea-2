@@ -1,7 +1,7 @@
 // The Core: the Arrival Plaza at dusk. Safe zone, social hub and the way to every other world.
 import * as THREE from 'three';
 import { TAU, rand, pick, Q, Solids, model, surface, setSky, setBloom, look, reflective, useMirror, tex, sun, hemi } from './engine.js';
-import { Batch, boxG, taper, arcG, sweep, hull, glow, facade, skinned, sign, gate, emblem, scatter, seeded, windTime, Sparks, dispose, dot } from './kit.js';
+import { Batch, boxG, taper, arcG, sweep, hull, glow, facade, buildingSkins, partOf, sign, gate, emblem, scatter, seeded, windTime, Sparks, dispose, dot } from './kit.js';
 import { Crowd, CAST, loadPerson } from './people.js';
 
 export const GATES = {
@@ -15,9 +15,9 @@ export async function buildCore(G) {
   const root = new THREE.Group(), solids = new Solids(), R = seeded(11), things = [];
   const img = p => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = p; });
   const need = Math.min(CAST.length, Q.name === 'low' ? 5 : Q.name === 'medium' ? 8 : CAST.length);
-  const wallTex = n => Promise.all(['color', 'normal', 'orm'].map((k, i) => tex(`assets/core/${n}_${k}.webp`, { srgb: !i }))), v = n => model(n, `assets/core/${n}.js`);
-  const [flora, city, shopKit, wStone, wBrick, wCurtain, wFins, wTrim, floorM, tree, docks, gatesArt, earth, folk, cafe, planter, cart] = await Promise.all([
-    model('flora', 'assets/veladara/flora.js'), v('city'), v('shops'), ...['stone', 'brick', 'curtain', 'fins', 'trim'].map(wallTex),
+  const v = n => model(n, `assets/core/${n}.js`);
+  const [flora, city, shopKit, floorM, tree, docks, gatesArt, earth, folk, cafe, planter, cart] = await Promise.all([
+    model('flora', 'assets/veladara/flora.js'), v('city'), v('shops'),
     surface('granite_tile', 1, { color: 0x3b404c, metalness: 0, roughness: 0.85, envMapIntensity: 0.3 }), model('tree_mid'), img('world/space-docks.jpg'), img('world/world-gates.jpg'),
     tex('planets/2k_earth_daymap.jpg'), Promise.all(Array.from({ length: need }, (_, i) => loadPerson(i))),
     model('cafe'), model('planter'), model('cart')
@@ -29,12 +29,7 @@ export async function buildCore(G) {
   for (const m of [steel, dark, pale]) m.side = THREE.DoubleSide;
   const wins = [1, 2, 3].map(s => facade({ seed: s, lit: [0.5, 0.36, 0.42][s - 1], warm: [0.7, 0.45, 0.6][s - 1], cols: [10, 14, 8][s - 1], wall: ['#5d5a57', '#7a6f62', '#4a5058'][s - 1] })); wins.forEach(m => { m.side = THREE.DoubleSide; });
   /* walls, towers and shops modelled in Blender (blender/facades.py, city.py, shops.py) */
-  const skins = { // openings must match blender/facades.py
-    stone: skinned('stone', wStone, { seed: 1, cols: 4, lo: [0.22, 0.2], hi: [0.78, 0.8], lit: 0.4, warm: 0.7, power: 1.25, tint: 0xb3aa9f }), brick: skinned('brick', wBrick, { seed: 2, cols: 4, lo: [0.24, 0.22], hi: [0.76, 0.8], lit: 0.44, warm: 0.85, power: 1.25, tint: 0xc9bdb6 }),
-    curtain: skinned('curtain', wCurtain, { seed: 3, cols: 8, lo: [0.04, 0.25], hi: [0.96, 0.97], lit: 0.36, warm: 0.4, power: 1.1, metal: 0.5 }), fins: skinned('fins', wFins, { seed: 4, cols: 8, lo: [0.16, 0.12], hi: [0.84, 0.9], lit: 0.38, warm: 0.6, power: 1.2 }),
-    trim: new THREE.MeshStandardMaterial({ map: wTrim[0], normalMap: wTrim[1], roughnessMap: wTrim[2] }), metal: new THREE.MeshStandardMaterial({ color: 0x9aa4b4, metalness: 0.85, roughness: 0.38 }), dark: new THREE.MeshStandardMaterial({ color: 0x232a36, metalness: 0.7, roughness: 0.45 }), blue, warm };
-  if (!city.flipped) { city.flipped = true; city.scene.traverse(o => { if (!o.isMesh) return; o.kind = o.material.name; const u = o.geometry.attributes.uv; for (let i = 0; i < u.count; i++) u.setY(i, 1 - u.getY(i)); }); }
-  const part = (n, swap = {}) => { const g = city.scene.getObjectByName(n), scene = new THREE.Group(); g.updateMatrixWorld(true); g.traverse(o => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry, skins[swap[o.kind] || o.kind]); scene.add(m); } }); scene.updateMatrixWorld(true); return { scene }; };
+  const part = partOf(city, await buildingSkins({ blue, warm }));
   const B = new Batch(), Far = new Batch();
 
   /* ground */

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TAU, clamp, damp, lerp, angDiff, rand, Q, Solids, model, surface, setSky, setBloom, look, reflective, useMirror, hemi, renderer, scene } from './engine.js';
 import { audience, loadPerson } from './people.js';
-import { Batch, boxG, taper, sweep, hull, glow, facade, sign, gate, scatter, seeded, Sparks, dispose, dot } from './kit.js';
+import { Batch, boxG, sweep, glow, buildingSkins, partOf, streetGlow, sign, scatter, seeded, Sparks, dispose, dot } from './kit.js';
 
 const W = 7.5, LAPS = 2; // half the road width in metres
 const PTS = [[0, 0], [0, -110], [-14, -190], [-70, -232], [-140, -214], [-168, -150], [-150, -92], [-176, -34], [-232, 2], [-240, 74], [-186, 120], [-112, 104], [-66, 142], [-22, 136], [0, 84]];
@@ -11,38 +11,66 @@ const PAINT = [0xb3121d, 0x1e5bd8, 0xe8e9ec, 0xe0a010];
 
 export async function buildVelocity(G) {
   const root = new THREE.Group(), solids = new Solids(), R = seeded(21), things = [], rr = (a, b) => a + R() * (b - a);
-  const [folk, paving, tar, carG] = await Promise.all([Promise.all(Array.from({ length: 8 }, (_, i) => loadPerson(i))), surface('concrete_tiles_02', 160, { color: 0x4d5364, roughness: 0.7, metalness: 0.1, envMapIntensity: 0.6 }), surface('asphalt_track', 1, { color: 0x8f949f, roughness: 0.78, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1) }), model('car')]);
-  await setSky('night', { gain: 0.2, env: 0.7, tint: 0xd8d4ea, haze: 0x2a2c44, hazeH: 0.22, sunI: 1.1, sunC: 0xa9c4ff, fog: 0.0021, minEl: 0.5, turn: 0.1 });
-  setBloom(0.32, 0.6, 1.5); look.tint.value.set(0.9, 0.98, 1.16); look.sat.value = 1.02; hemi.color.set(0x5f7fc0); hemi.groundColor.set(0x1a1626); hemi.intensity = 0.5;
+  const img = p => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = p; });
+  const [street, skyline, docks, gatesArt, folk, paving, tar, carG] = await Promise.all([model('street', 'assets/velocity/street.js'), model('city', 'assets/core/city.js'), img('world/space-docks.jpg'), img('world/world-gates.jpg'), Promise.all(Array.from({ length: 8 }, (_, i) => loadPerson(i))), surface('concrete_tiles_02', 160, { color: 0x4d5364, roughness: 0.7, metalness: 0.1, envMapIntensity: 0.6 }), surface('asphalt_track', 1, { color: 0x8f949f, roughness: 0.78, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1) }), model('car')]);
+  await setSky('night', { gain: 0.15, env: 0.42, tint: 0xf0cfc4, haze: 0x38303f, hazeH: 0.3, sunI: 0.5, sunC: 0xa9c4ff, fog: 0.0021, minEl: 0.5, turn: 0.1 });
+  setBloom(0.32, 0.6, 1.5); look.tint.value.set(0.97, 0.98, 1.08); look.sat.value = 1.02; hemi.color.set(0x5f7fc0); hemi.groundColor.set(0x1a1626); hemi.intensity = 0.26;
   const curve = new THREE.CatmullRomCurve3(PTS.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal'); curve.arcLengthDivisions = 2400; const len = curve.getLength(), N = 800, P = [], Tn = [];
   for (let i = 0; i < N; i++) { P.push(curve.getPointAt(i / N)); Tn.push(curve.getTangentAt(i / N)); }
   const turn = P.map((_, i) => { const a = Tn[(i + N - 8) % N], b = Tn[(i + 10) % N]; return angDiff(Math.atan2(a.x, a.z), Math.atan2(b.x, b.z)) / (18 * len / N); }); // curvature
   // nearest place on the track, searched round the last known one
   const locate = (x, z, i0) => { let best = 1e9, bi = 0; if (i0 == null) { for (let i = 0; i < N; i += 2) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < best) { best = d; bi = i; } } } else for (let k = -14; k <= 14; k++) { const i = (i0 + k + N) % N, d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < best) { best = d; bi = i; } } const t = Tn[bi], dx = x - P[bi].x, dz = z - P[bi].z; return { i: bi, side: dx * t.z - dz * t.x, along: dx * t.x + dz * t.z }; };
 
-  const steel = hull(0x8a93a6), dark = hull(0x2d3340), red = glow(0xff2f4a, 3), blue = glow(0x3fa0ff, 3), warm = glow(0xffc27a, 3), white = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, roughness: 0.5 }), wins = [4, 5, 6].map(s => facade({ seed: s, lit: 0.42, warm: 0.4, cols: 8 + s, power: 1.4, wall: ['#5a5652', '#6e655b', '#454b54'][s - 4] })); for (const m of [steel, dark, ...wins]) m.side = THREE.DoubleSide;
-  const B = new Batch(), Far = new Batch(), L = new Batch();
+  const low = Q.name === 'low', red = glow(0xff2f4a, 3), blue = glow(0x3fa0ff, 3), warm = glow(0xffc27a, 3), pink = glow(0xff3fa0, 3), white = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, roughness: 0.5 }), plain = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...o });
+  const board = sign(['VELOCITY  /  STRIDE  /  NOVA COFFEE'], { w: 8.5, h: 1.7, px: 80, color: '#ff5a6c', power: 1.1 }); board.map.wrapS = THREE.RepeatWrapping;
+  // everything you see was modelled in Blender (blender/street.py, city.py, facades.py)
+  const skins = await buildingSkins({ blue, warm, lit: 1.25, more: { red, pink, cabin: glow(0xffcf9a, 1.15), seat: plain(0x1c4a9c), awning: plain(0x7a1f22, { side: THREE.DoubleSide }), ad: board, ad1: sign(['NIGHT RACE', 'TWO LAPS'], { w: 18.8, h: 7.8, px: 54, img: docks, crop: [0, 0.1, 1, 0.75], power: 1.3 }), ad2: sign(['FIVE WORLDS', 'ONE CITY'], { w: 18.8, h: 7.8, px: 54, img: gatesArt, crop: [0, 0.1, 1, 0.75], power: 1.3 }) } });
+  for (const k of ['stone', 'brick', 'curtain', 'fins', 'trim', 'metal', 'dark', 'seat', 'awning']) { skins[k] = streetGlow(skins[k], k === 'metal' || k === 'dark' ? 0x7a5c3c : k === 'trim' ? 0x8f6238 : 0xc98a52, 9); } skins.trim.side = THREE.DoubleSide; skins.trim.color.set(0x9a958d); skins.metal.color.set(0x59616e); skins.metal.roughness = 0.5;
+  const part = partOf(street, skins), tower = partOf(skyline, skins);
+  const B = new Batch(), L = new Batch();
   const rg = sweep(curve, N, [[-W - 2.4, 0.005], [-W, 0.01], [0, 0.03], [W, 0.01], [W + 2.4, 0.005]], 1, true), u = rg.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getY(i) / 5, u.getX(i) / 5);
   tar.side = THREE.DoubleSide; const road = new THREE.Mesh(rg, reflective(tar, 0.85)); road.receiveShadow = true; root.add(road);
   const gmat = reflective(paving, 0.6), ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2), gmat); ground.position.y = -0.04; ground.receiveShadow = true; root.add(ground); useMirror(0, [road, ground]);
   L.add(white, sweep(curve, N, [[-W + 0.35, 0.03], [-W + 0.55, 0.03]], 8, true)); L.add(white, sweep(curve, N, [[W - 0.55, 0.03], [W - 0.35, 0.03]], 8, true)); white.side = THREE.DoubleSide; L.build(root, { shadow: false, mirror: false });
-  // walls with a light line, kerbs in tight bends
-  for (const s of [-1, 1]) { const o = s * (W + 2.6); B.add(dark, sweep(curve, N, [[o, 0], [o - s * 0.12, 0.95], [o + s * 0.4, 0.95], [o + s * 0.5, 0]], 8, true)); B.add(s > 0 ? red : blue, sweep(curve, N, [[o - s * 0.13, 0.84], [o - s * 0.05, 0.96]], 8, true)); }
+  // concrete walls with a light line and a crash fence
+  const posts0 = []; for (const s of [-1, 1]) { const o = s * (W + 2.6); B.add(skins.trim, sweep(curve, N, [[o, 0], [o - s * 0.12, 0.2], [o + s * 0.08, 0.95], [o + s * 0.4, 0.95], [o + s * 0.6, 0.2], [o + s * 0.6, 0]], 16, true)); B.add(s > 0 ? red : blue, sweep(curve, N, [[o + s * 0.05, 0.86], [o + s * 0.07, 0.97]], 8, true)); if (!low) for (const [q, y] of [[0.24, 1.5], [0.24, 2.1], [0.24, 2.7], [0.24, 3.2], [-0.3, 3.88]]) B.add(skins.metal, sweep(curve, N / 2, [[o + s * q, y], [o + s * q, y + 0.03]], 8, true)); for (let i = 0; i < N; i += low ? 6 : 3) { const p = P[i], t = Tn[i], q = o + s * 0.24; posts0.push({ x: p.x + t.z * q, z: p.z - t.x * q, ry: Math.atan2(-s * t.z, s * t.x) }); } }
+  skins.metal.side = THREE.DoubleSide; scatter(root, part('post'), posts0, { whole: true, shadow: false, mirror: false });
   const kerbA = [], kerbB = []; for (let i = 0; i < N; i++) { const c = turn[i]; if (Math.abs(c) < 0.008) continue; const s = Math.sign(c), p = P[i], t = Tn[i], g = boxG(1, 0.05, len / N * 1.02), o = s * (W + 0.35); g.rotateY(Math.atan2(t.x, t.z)); g.translate(p.x + t.z * o, 0.03, p.z - t.x * o); (i >> 1 & 1 ? kerbA : kerbB).push(g); }
   for (const [l, c] of [[kerbA, 0xb01822], [kerbB, 0xd8dbe2]]) if (l.length) { const m = new THREE.Mesh(mergeGeometries(l), new THREE.MeshStandardMaterial({ color: c, roughness: 0.55 })); m.receiveShadow = true; root.add(m); }
+  // an elevated railway crosses the circuit twice
+  const railX = -95, spans = [], piers = []; for (let k = 0; k < 40; k++) { const z = -560 + k * 26, l = locate(railX, z - 13); spans.push({ x: railX, z }); if (Math.hypot(P[l.i].x - railX, P[l.i].z - z + 13) > 14.5) piers.push({ x: railX, z: z - 13 }); }
+  scatter(root, part('span'), spans, { whole: true, shadow: false }); scatter(root, part('rail'), piers); const train = [0, 1].map(d => { const g = new THREE.Group(); scatter(g, part('train', { warm: 'cabin' }), [0, 1, 2, 3].map(k => ({ x: 0, z: k * 20 - 30 })), { whole: true, shadow: false }); g.position.set(railX + (d ? 2.2 : -2.2), 10.1, 0); root.add(g); g.traverse(o => { o.frustumCulled = false; }); return g; });
   // lamps lean over the road
-  for (let i = 0; i < N; i += 16) { const p = P[i], t = Tn[i], s = i >> 4 & 1 ? 1 : -1, o = s * (W + 3.6), x = p.x + t.z * o, z = p.z - t.x * o, a = Math.atan2(-s * t.z, s * t.x); B.add(steel, taper(0.42, 0.42, 0.18, 0.18, 9), x, 0, z, a); B.add(steel, boxG(0.18, 0.14, 4.4), x + Math.sin(a) * 2, 9, z + Math.cos(a) * 2, a); B.add(i % 64 < 32 ? warm : blue, boxG(0.34, 0.06, 2.4), x + Math.sin(a) * 3.1, 8.9, z + Math.cos(a) * 3.1, a); }
+  const lampAt = [[], []]; for (let i = 0; i < N; i += 16) { const p = P[i], t = Tn[i], s = i >> 4 & 1 ? 1 : -1, o = s * (W + 3.6), x = p.x + t.z * o, z = p.z - t.x * o; if (Math.abs(x - railX) > 7) lampAt[i % 64 < 32 ? 0 : 1].push({ x, z, ry: Math.atan2(-s * t.z, s * t.x) }); }
+  scatter(root, part('lamp'), lampAt[0], { whole: true }); scatter(root, part('lamp', { warm: 'blue' }), lampAt[1], { whole: true });
   // painted pools of light under the lamps: cheap, and it reads as wet tarmac
   { const pg = [], pc = new THREE.Mesh(); for (let i = 0; i < N; i += 16) { const p = P[i], t = Tn[i], s = i >> 4 & 1 ? 1 : -1, g = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2); g.translate(p.x + t.z * s * 3.2, 0.045, p.z - t.x * s * 3.2); pg.push(g); } pc.geometry = mergeGeometries(pg); pc.material = new THREE.MeshBasicMaterial({ map: dot(), color: 0xffd0a0, transparent: true, opacity: 0.17, depthWrite: false, blending: THREE.AdditiveBlending }); pc.layers.set(1); root.add(pc); }
   // arches, start line, stands
-  const arch = (i, m, text) => { const p = P[i], t = Tn[i], a = Math.atan2(t.x, t.z), o = W + 3.4; for (const s of [-1, 1]) { B.add(dark, taper(1.8, 1.8, 1.1, 1.1, 9.5), p.x + t.z * o * s, 0, p.z - t.x * o * s, a); B.add(m, boxG(0.12, 9, 0.12), p.x + t.z * (o - 0.95) * s, 4.7, p.z - t.x * (o - 0.95) * s, a); } B.add(steel, boxG(o * 2 + 1.6, 1.9, 1.5), p.x, 9.6, p.z, a); B.add(m, boxG(o * 2, 0.12, 0.1), p.x - t.x * 0.8, 8.72, p.z - t.z * 0.8, a); if (text) { const g = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.7), sign([text], { w: 14, h: 1.7, px: 64, color: '#ff5a6c' })); g.position.set(p.x - t.x * 0.8, 9.65, p.z - t.z * 0.8); g.rotation.y = a + Math.PI; root.add(g); } };
-  arch(6, red, 'VELOCITY'); for (let k = 1; k < 7; k++) arch(Math.floor(k * N / 7) + 9, k & 1 ? blue : red);
+  const arches = [[], []], arch = (i, c) => { const p = P[i], t = Tn[i]; arches[c].push({ x: p.x, z: p.z, ry: Math.atan2(t.x, t.z) + Math.PI }); };
+  arch(6, 1); for (let k = 1; k < 7; k++) { let i = Math.floor(k * N / 7) + 9; while (Math.abs(P[i % N].x - railX) < 18) i++; arch(i % N, k & 1 ? 0 : 1); } scatter(root, part('gantry'), arches[0], { whole: true }); scatter(root, part('gantry', { blue: 'red' }), arches[1], { whole: true });
+  { const p = P[6], t = Tn[6], g = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.7), sign(['VELOCITY'], { w: 14, h: 1.7, px: 64, color: '#ff5a6c' })); g.position.set(p.x - t.x * 0.95, 9.75, p.z - t.z * 0.95); g.rotation.y = Math.atan2(t.x, t.z) + Math.PI; root.add(g); }
   { const p = P[6], t = Tn[6], a = Math.atan2(t.x, t.z), c = document.createElement('canvas'); c.width = 256; c.height = 32; const g = c.getContext('2d'); for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) & 1 ? '#e8e8e8' : '#101010'; g.fillRect(i * 8, j * 8, 8, 8); } const m = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c), roughness: 0.5 })); m.position.set(p.x, 0.05, p.z); m.rotation.y = a; root.add(m); }
-  for (const s of [-1, 1]) for (let k = 0; k < 4; k++) { const z = 20 - k * 27; for (let r = 0; r < 5; r++) { B.add(r & 1 ? steel : dark, boxG(2.2, 1.1 + r * 1.05, 25), s * (17 + r * 2.2), (1.1 + r * 1.05) / 2, z); B.add(r % 2 ? blue : warm, boxG(0.05, 0.05, 25), s * (15.9 + r * 2.2), 1.1 + r * 1.05, z); } B.add(steel, boxG(14, 0.4, 26), s * 22, 10.4, z, 0, 0, s * 0.12); for (const q of [-12, 12]) B.add(dark, boxG(0.5, 10.4, 0.5), s * 28, 5.2, z + q); }
+  scatter(root, part('stand'), [-1, 1].flatMap(s => [0, 1, 2, 3].map(k => ({ x: s * 17, z: 20 - k * 27, ry: -s * Math.PI / 2 }))), { whole: true });
   audience(root, folk, Array.from({ length: Q.name === 'low' ? 170 : 480 }, (_, i) => { const r = Math.floor(R() * 5); return [(i & 1 ? 1 : -1) * (17 + r * 2.2 + rr(-0.3, 0.3)), 1.1 + r * 1.05, rr(-73, 32)]; }), 0.5);
-  // city
-  for (let k = 0; k < (Q.name === 'low' ? 220 : 420); k++) { const x = rr(-560, 330), z = rr(-560, 460), l = locate(x, z), w = rr(16, 30), d = rr(16, 30); if (Math.hypot(P[l.i].x - x, P[l.i].z - z) < 19 + Math.max(w, d) * 0.72 || (Math.abs(x) < 52 && z > -95 && z < 55)) continue; const near = Math.hypot(P[l.i].x - x, P[l.i].z - z), h = rr(24, 70) + (R() < 0.25 ? rr(40, 150) : 0), m = wins[k % 3]; Far.add(m, taper(w, d, w, d, h, 32), x, 0, z, 0); if (R() < 0.5) Far.add(m, taper(w * 0.7, d * 0.7, w * 0.62, d * 0.62, h * 0.5, 32), x, h, z); Far.add(steel, boxG(w + 0.8, 1, d + 0.8), x, h, z); if (near < 130 && R() < 0.55) Far.add([red, blue, warm][k % 3], boxG(0.4, h * 0.7, 0.4), x + w / 2 + 0.2, h * 0.45, z + d / 2 + 0.2); }
-  B.build(root); Far.build(root, { shadow: false });
+  /* city: blocks shoulder to shoulder along the track, towers behind them */
+  const kinds = ['b_brick', 'b_stone', 'b_glass', 'b_hotel', 'b_park', 'b_low'], deep = [18, 18, 20, 18, 20, 16], lots = {}, boxes = [{ x: railX, z: 0, c: 1, s: 0, w: 5.4, d: 700 }], shops = [[], [], [], [], [], []], spill = [], walkers = [];
+  const hit = (a, b) => { for (const [q, sg] of [[a, 1], [b, -1]]) for (const [ux, uz] of [[q.c, -q.s], [q.s, q.c]]) { const o = q === a ? b : a, gap = Math.abs((b.x - a.x) * ux + (b.z - a.z) * uz), ext = o.w * Math.abs(o.c * ux - o.s * uz) + o.d * Math.abs(o.s * ux + o.c * uz), own = ux === q.c && uz === -q.s ? q.w : q.d; if (gap > ext + own - 0.3) return false; } return true; };
+  const clear = (b, m) => { for (let i = 0; i < N; i += 2) { const dx = P[i].x - b.x, dz = P[i].z - b.z, u = Math.max(0, Math.abs(dx * b.c - dz * b.s) - b.w), v = Math.max(0, Math.abs(dx * b.s + dz * b.c) - b.d); if (u * u + v * v < m * m) return false; } return !boxes.some(o => hit(o, b)); };
+  let last = -1, was = 0; for (const s of [-1, 1]) for (let i = 0; i < N; i++) {
+    const p = P[i], t = Tn[i], stands = Math.abs(p.x) < 20 && p.z > -92 && p.z < 52, off = s * (stands ? 34 : 15.4), x = p.x + t.z * off, z = p.z - t.x * off, ry = Math.atan2(-s * t.z, s * t.x), c = Math.cos(ry), n = Math.sin(ry);
+    let k = [0, 1, 2, 0, 3, 5, 1, 4, 0, 2, 5][Math.floor(R() * 11)]; if (k === last) k = (k + 1) % 6; const d = deep[k] / 2, b = { x: x - n * (d + 0.2), z: z - c * (d + 0.2), c, s: n, w: 12.1, d }; if (!clear(b, 13.6)) continue; boxes.push(b); last = k;
+    const v = k === 0 && R() < 0.35 ? 'S' : k === 1 && R() < 0.4 ? 'B' : k === 5 && R() < 0.5 ? '2' : ''; (lots[k + v] ||= []).push({ x, z, ry });
+    if (k !== 4) for (const q of [-8, 0, 8]) { const m = was = (was + 1 + Math.floor(R() * 5)) % 6, X = x + c * q, Z = z - n * q; shops[m].push({ x: X - n * 0.36, z: Z - c * 0.36, y: 0.12, ry }); spill.push([X + n * 2.4, Z + c * 2.4, ry]); }
+    if (!stands) for (let q = 0; q < 6; q++) { const e = rr(-11, 11), f = rr(0.8, 3.4); walkers.push([x + c * e + n * f, 0, z - n * e + c * f]); }
+  }
+  const swaps = { S: { brick: 'stone' }, B: { stone: 'brick' }, 2: { ad: 'ad2', brick: 'stone' }, '': { ad: 'ad1' } }; for (const k in lots) scatter(root, part(kinds[k[0]], swaps[k.slice(1)]), lots[k], { whole: true, shadow: false });
+  { const g = street.scene.getObjectByName('room_coffee').material.map, m = new THREE.MeshBasicMaterial({ map: g, color: new THREE.Color(1.35, 1.3, 1.25) }); ['coffee', 'wear', 'books', 'florist', 'arcade', 'shoes'].forEach((n, i) => { const o = new THREE.Group(); o.add(new THREE.Mesh(street.scene.getObjectByName('room_' + n).geometry, m)); o.updateMatrixWorld(true); scatter(root, { scene: o }, shops[i], { whole: true, shadow: false }); });
+    const f = new THREE.Mesh(mergeGeometries(spill.map(([x, z, r]) => new THREE.PlaneGeometry(9, 7).rotateX(-Math.PI / 2).rotateY(r).translate(x, 0.02, z))), new THREE.MeshBasicMaterial({ map: dot(), color: 0xffc890, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })); f.layers.set(1); root.add(f); }
+  audience(root, folk, low ? walkers.filter((_, i) => i % 3 === 0) : walkers, 0.42);
+  { const names = ['t_deco', 't_slab', 't_brick', 't_round', 't_twin', 't_twist', 't_homes'], size = [20, 26, 18, 21, 24, 23, 15], at = names.map(() => []);
+    for (let i = 0, n = 0; i < 5000 && n < (low ? 110 : 220); i++) { const x = rr(-620, 400), z = rr(-620, 520), k = Math.floor(R() * 7), sc = rr(0.8, 1.2), ry = Math.floor(R() * 4) * Math.PI / 2 + 0.2, b = { x, z, c: Math.cos(ry), s: Math.sin(ry), w: size[k] * sc + 3, d: size[k] * sc + 3 }; if (!clear(b, 32)) continue; boxes.push(b); at[k].push({ x, z, s: sc, ry }); n++; }
+    names.forEach((n, i) => { const m = tower(n); for (const d of [-1, 1]) scatter(root, m, at[i].filter(q => (q.x + 110) * d >= 0), { whole: true, shadow: false, mirror: !low }); }); }
+  B.build(root);
 
   /* cars */
   const built = (() => { // merge the body by material, keep the four wheels separate
@@ -115,6 +143,6 @@ export async function buildVelocity(G) {
       if (st.phase === 'race' || st.phase === 'count' || !order.length) rank(); if (me.done && !over) { rank(); st.phase = 'done'; over = { place: st.place, time: me.done, stake: st.stake }; G.raceOver(over); }
       if (me.brake) { const b = inp.brake || inp.gas < 0; me.brake.color.setRGB(b ? 11 : 4, b ? 0.3 : 0.1, b ? 0.2 : 0.07); }
     },
-    update() {}, dispose() { useMirror(null); room.dispose(); for (const m of shiny) m.dispose(); dispose(root); }, names
+    update(dt, t) { train.forEach((g, d) => { const k = ((t * 24 + d * 700) % 1500) - 750; g.position.z = d ? -k : k; }); }, dispose() { useMirror(null); room.dispose(); for (const m of shiny) m.dispose(); dispose(root); }, names
   };
 }

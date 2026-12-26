@@ -43,6 +43,8 @@ The Core's buildings: `sh blender/pack_core.sh [facades city shops]` (`city` use
 | `city.py` | `city.js` | Seven skyscrapers, the Core tower and one curved plaza building. |
 | `shops.py` | `shops.js` | Six furnished shops with their light baked in. Players can look in but not go in. |
 
+Velocity's city: `sh blender/pack_street.sh` runs `street.py`, which needs the wall pictures and the shops, so build those first with `TMP_OUT` set to the same folder for both commands. It makes `assets/velocity/street.js`: six street blocks, light versions of the six shops, the grandstand, gantry, lamp, fence post, railway and train. The skyline reuses The Core's seven towers. `build.py` holds the walls, ledges and beams that `city.py` and `street.py` share.
+
 ### Credits for the game
 
 - People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) Microsoft Corporation, MIT licence. Converted and reduced. `hd*.js` are the sharper copies used for the player, `p*.js` the lighter ones for the crowd.

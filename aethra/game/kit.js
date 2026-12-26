@@ -79,9 +79,27 @@ function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, wall = '#6d67
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= roomE;'); };
   m.customProgramCacheKey = () => `f${seed},${cols},${lit},${warm},${shop},${key}`; return m;
 }
-export const skinned = (name, skin, o) => once('k' + name + JSON.stringify(o), () => makeFacade({ ...o, skin, key: name }));
-// shops: the same trick with deeper rooms, shelves of goods and display tables. One tile is 16 m wide, 5 m high
-export const shopfront = (seed, hue = 210) => once('s' + seed + hue, () => makeFacade({ seed, lit: 1.1, warm: 0.7, cols: 4, wall: '#23262c', power: 1.15, shop: true }));
+const skinned = (name, skin, o) => once('k' + name + JSON.stringify(o), () => makeFacade({ ...o, skin, key: name }));
+// Everything the Blender buildings are made of (blender/facades.py). Openings must match that file
+export async function buildingSkins({ blue, warm, lit = 1, more = {} }) {
+  const [stone, brick, curtain, fins, trim] = await Promise.all(['stone', 'brick', 'curtain', 'fins', 'trim'].map(n => Promise.all(['color', 'normal', 'orm'].map((k, i) => tex(`assets/core/${n}_${k}.webp`, { srgb: !i })))));
+  return {
+    stone: skinned('stone', stone, { seed: 1, cols: 4, lo: [0.22, 0.2], hi: [0.78, 0.8], lit: 0.4 * lit, warm: 0.7, power: 1.25, tint: 0xb3aa9f }), brick: skinned('brick', brick, { seed: 2, cols: 4, lo: [0.24, 0.22], hi: [0.76, 0.8], lit: 0.44 * lit, warm: 0.85, power: 1.25, tint: 0xc9bdb6 }),
+    curtain: skinned('curtain', curtain, { seed: 3, cols: 8, lo: [0.04, 0.25], hi: [0.96, 0.97], lit: 0.36 * lit, warm: 0.4, power: 1.1, metal: 0.5 }), fins: skinned('fins', fins, { seed: 4, cols: 8, lo: [0.16, 0.12], hi: [0.84, 0.9], lit: 0.38 * lit, warm: 0.6, power: 1.2 }),
+    trim: new THREE.MeshStandardMaterial({ map: trim[0], normalMap: trim[1], roughnessMap: trim[2] }), metal: new THREE.MeshStandardMaterial({ color: 0x9aa4b4, metalness: 0.85, roughness: 0.38 }), dark: new THREE.MeshStandardMaterial({ color: 0x232a36, metalness: 0.7, roughness: 0.45 }), blue, warm, ...more
+  };
+}
+// one named piece of a Blender file, wearing the skins above; swap = { brick: 'stone' } changes one for another
+export function partOf(gltf, skins) {
+  if (!gltf.flipped) { gltf.flipped = true; gltf.scene.traverse(o => { if (!o.isMesh) return; o.kind = o.material.name; if (!skins[o.kind]) return; const u = o.geometry.attributes.uv; for (let i = 0; i < u.count; i++) u.setY(i, 1 - u.getY(i)); }); }
+  return (n, swap = {}) => { const g = gltf.scene.getObjectByName(n), scene = new THREE.Group(); g.updateMatrixWorld(true); g.traverse(o => { if (o.isMesh) scene.add(new THREE.Mesh(o.geometry, skins[swap[o.kind] || o.kind])); }); scene.updateMatrixWorld(true); return { scene }; };
+}
+// light from the street below, fading as a wall rises
+export function streetGlow(m, color, height = 10) {
+  if (m.userData.street) return m; m.userData.street = true; const c = new THREE.Color(color), was = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (s, r) => { was.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', `{ float up = cameraPosition.y - (transpose(mat3(viewMatrix)) * vViewPosition).y; totalEmissiveRadiance += diffuseColor.rgb * vec3(${c.toArray().map(x => x.toFixed(4))}) * exp(-max(up, 0.0) / ${height.toFixed(1)}); }\n#include <lights_physical_fragment>`); };
+  m.customProgramCacheKey = () => key + 'street' + color + height; return m;
+}
 
 /* ---------- your emblem, as a shape ---------- */
 export function emblem(g, cx, cy, s, fill = '#fff') { // two mountain wings, an upper diamond and a lower blade
