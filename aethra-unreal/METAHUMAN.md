@@ -39,6 +39,10 @@ Finish all changes before the next part. Changing the skin afterwards means down
 
 ## Part 4: Export for the browser game
 
+Check the licence first (see below).
+
+Epic moved the export tools into the **Export** section of MetaHuman Creator. Older videos show them in a right-click menu, where they no longer appear.
+
 You need two things: the body, and the skin pictures.
 
 **The body**
@@ -65,9 +69,20 @@ Attach `Marcus_body.fbx` and the zip to the chat. If they are too big, say so an
 
 MetaHuman can also start from a scan of a real head, using **Import**. Do this after the first test works, and only with your own face or that of someone who has agreed.
 
-## Licence: check before sharing the game
+## Licence: check this before Part 4
 
-Epic's website says MetaHumans can be used with any engine. Press reports say they are free if you earn under $1 million a year, and that they must not be used to train AI. The full licence text has not been checked for this guide, and nothing found covers games that run in a browser, where players can download the model files. Read https://www.metahuman.com/license while signed in before anyone else gets the link.
+Parts 1-3 are for the Unreal game, so you can do them now. The browser game is less certain, because what we found disagrees:
+
+- Epic's website and press reports (June 2025) say MetaHumans can be used with any engine, free if you earn under $1 million a year, and not for training AI.
+- A web search summary of the MetaHuman licence says characters may only go into products as "UE-Only Content", which would mean Unreal only. That may be an older version. We could not open the licence itself.
+
+Sign in to Epic and open https://www.metahuman.com/license . Look for:
+
+1. The date or version at the top.
+2. "UE-Only Content", or anything about using MetaHumans in other engines.
+3. Anything about giving players the character's files. A browser game downloads them to every player.
+
+Copy those paragraphs into the chat. If the text is unclear, ask Epic before anyone else gets a link to a game with a MetaHuman in it. This is not legal advice.
 
 ## Sources
 
@@ -78,4 +93,5 @@ Epic's website says MetaHumans can be used with any engine. Press reports say th
 - https://dev.epicgames.com/documentation/metahuman/metahuman-hardware-requirements-in-unreal-engine
 - https://dev.epicgames.com/documentation/unreal-engine/fbx-skeletal-mesh-pipeline-in-unreal-engine
 - https://www.cgchannel.com/2025/06/you-can-now-sell-metahumans-or-use-them-in-unity-or-godot/
+- https://forums.unrealengine.com/t/metahuman-character-data-export-options-missing-export-combined-skel-mesh-save-dna-etc-in-5-8-2/2746933 (Epic staff: the tools moved to the export tab)
 - https://digitalproduction.com/2025/06/05/metahumans-graduate-ready-for-unity-godot-and-the-fab-cash-register/
