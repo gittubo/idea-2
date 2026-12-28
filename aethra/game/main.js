@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { TAU, clamp, damp, lerp, angDiff, rand, isTouch, Q, setQuality, scene, camera, look, buildPipeline, watchSpeed, progress, followSun, draw, lens } from './engine.js';
 import { CAST, Person, loadClips, loadPerson } from './people.js';
-import { windTime } from './kit.js';
+import { windTime, joinLoose } from './kit.js';
 import { buildCore, GATES } from './core.js';
 import { buildVeladara } from './veladara.js';
 import { buildVelocity } from './velocity.js';
@@ -80,7 +80,7 @@ async function travel(id, first) {
   status(name, 'Loading'); progress.done = progress.total = 0; progress.on = k => { $('#load i').style.transform = `scaleX(${clamp(k, 0, 1)})`; $('#load span').textContent = `Loading, ${Math.round(k * 100)}%`; }; $('#load i').style.transform = 'scaleX(0)'; await wait(30);
   try {
     if (world) { world.root.removeFromParent(); world.dispose(); world = null; } goal = null;
-    const w = await BUILD[id](G); scene.add(w.root); world = w; scene.updateMatrixWorld(true);
+    const w = await BUILD[id](G); joinLoose(); scene.add(w.root); world = w; scene.updateMatrixWorld(true);
   } catch (e) { console.error(e); $('#load span').textContent = 'This world did not load. Check your connection.'; const b = $('#load button'); b.hidden = false; b.onclick = () => { b.hidden = true; travel(id, first); }; return; }
   progress.on = null; pos.set(...world.spawn); vel.set(0, 0, 0); body.vy = body.sp = body.prep = body.block = 0; body.dir = world.yaw; body.hp = body.en = 100; body.air = false; body.down = false; cam.yaw = world.yaw; cam.pitch = 0.1; look.hurt.value = 0; look.speed.value = 0; if (me) { scene.add(me.root); me.root.visible = !world.car; me.yaw = world.yaw; me.pos.copy(pos); me.setSpeed(0); me.act = null; me.air = false; me.body.position.y = 0; }
   $('#load span').textContent = 'Getting the picture ready'; await wait(30); followSun(pos, world.shadow); step(0.016); draw(t); await wait(30);

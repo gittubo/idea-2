@@ -47,7 +47,7 @@ function makeFacade({ seed = 1, lit = 0.45, warm = 0.6, cols = 10, wall = '#6d67
     for (let f = 0; f < F; f++) for (let c = 0; c < cols; c++) { if (shop) continue; const x = c * cw + a, y = f * fh + fh * 0.2, w = cw - a * 2, h = fh * 0.62; for (let i = 0; i < 4; i++) { const q = g.createLinearGradient(0, y + h, 0, y + h + 34); q.addColorStop(0, 'rgba(20,16,12,.22)'); q.addColorStop(1, 'rgba(20,16,12,0)'); g.fillStyle = q; g.fillRect(x + R() * w, y + h, 3 + R() * 9, 34); } g.fillStyle = '#d5d2cc'; g.fillRect(x - 5, y + h, w + 10, 5); g.fillStyle = '#10141b'; g.fillRect(x, y, w, h); } });
   const m = new THREE.MeshStandardMaterial({ ...(skin ? { map: skin[0], normalMap: skin[1], roughnessMap: skin[2], aoMap: skin[2] } : { map: ct(col, true) }), color: tint, roughness: skin ? 1 : 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: power });
   // rooms: the view ray carries on through the glass into a box behind each window, so rooms shift as you move past
-  m.onBeforeCompile = s => { if (skin) s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_INSTANCING\n vMapUv += floor(fract(instanceMatrix[3].xz * vec2(0.137, 0.219)) * 40.0);\n#endif'); // every copy of a tower has its own lights on
+  m.userData.lights = !!skin; m.onBeforeCompile = s => { if (skin) s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_INSTANCING\n vMapUv += floor(fract(instanceMatrix[3].xz * vec2(0.137, 0.219)) * 40.0);\n#endif'); // every copy of a tower has its own lights on
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       vec3 roomE = vec3(0.0); float glassK = 0.0; float hr(vec3 p){ p = fract(p * vec3(0.1031, 0.1130, 0.1373)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`)
     .replace('#include <map_fragment>', `#include <map_fragment>
@@ -136,8 +136,10 @@ export class Batch { // collects still geometry and draws each material in one c
 }
 
 /* ---------- scanned models, many copies ---------- */
-export function scatter(parent, gltf, places, o = {}) { // split into 64 m squares, so only what is in view gets drawn
-  if (!o.whole && places.length > 6) { const cells = new Map(); for (const p of places) { const k = Math.floor(p.x / 64) + ',' + Math.floor(p.z / 64); (cells.get(k) || cells.set(k, []).get(k)).push(p); } return [...cells.values()].flatMap(c => copies(parent, gltf, c, o)); }
+const trisOf = g => (g.index ? g.index.count : g.attributes.position.count) / 3;
+export function scatter(parent, gltf, places, o = {}) { // split into 64 m squares, so only what is in view gets drawn; light things are cheaper left whole
+  let heavy = 0; if (!o.whole && places.length > 6) gltf.scene.traverse(q => { if (q.isMesh) heavy += trisOf(q.geometry) * places.length; });
+  if (heavy > 40000) { const cells = new Map(); for (const p of places) { const k = Math.floor(p.x / 64) + ',' + Math.floor(p.z / 64); (cells.get(k) || cells.set(k, []).get(k)).push(p); } return [...cells.values()].flatMap(c => copies(parent, gltf, c, o)); }
   return copies(parent, gltf, places, o);
 }
 function copies(parent, gltf, places, { shadow = true, mirror = true, tint = null, wind = null, env = 1, soft = false } = {}) {
@@ -146,11 +148,19 @@ function copies(parent, gltf, places, { shadow = true, mirror = true, tint = nul
     if (!o.isMesh) return; let mat = o.material;
     if (mat.transparent || mat.alphaTest || tint || wind) { mat = mat.clone(); if (o.material.transparent || o.material.alphaTest) { mat.transparent = false; mat.alphaTest = 0.4; mat.depthWrite = true; mat.side = THREE.DoubleSide; mat.alphaToCoverage = Q.msaa > 0; } if (tint) mat.color.multiply(new THREE.Color(tint)); if (wind) sway(mat, wind, soft); }
     mat.envMapIntensity = env;
+    if (mat === o.material && !mat.transparent && trisOf(o.geometry) * places.length <= 4000) { // small still pieces: joined with everything else that wears the same material
+      const names = ['position', 'normal', 'uv'].filter(k => o.geometry.attributes[k]), key = [mat.uuid, shadow, mirror, names, !!o.geometry.index].join(); let by = loose.get(parent); if (!by) loose.set(parent, by = new Map()); if (!by.has(key)) by.set(key, { mat, shadow, mirror, list: [] });
+      for (const p of places) { const g = new THREE.BufferGeometry(); for (const k of names) g.setAttribute(k, o.geometry.attributes[k].clone()); if (o.geometry.index) g.setIndex(o.geometry.index.clone()); P.compose(PV.set(p.x, p.y || 0, p.z), QN.setFromEuler(E.set(p.rx || 0, p.ry || 0, p.rz || 0, 'YXZ')), s.setScalar(p.s || 1)); R.multiplyMatrices(P, o.matrixWorld); if (mat.userData.lights) { const u = g.attributes.uv, w = (v, k) => { const q = Math.fround(Math.fround(v) * Math.fround(k)); return Math.floor((q - Math.floor(q)) * 40); }, a = w(R.elements[12], 0.137), b = w(R.elements[14], 0.219); for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) + a, u.getY(i) + b); } by.get(key).list.push(g.applyMatrix4(R)); } return; // the same rooms stay lit
+    }
     const im = new THREE.InstancedMesh(o.geometry, mat, places.length); im.userData.keep = true;
     places.forEach((p, i) => { P.compose(PV.set(p.x, p.y || 0, p.z), QN.setFromEuler(E.set(p.rx || 0, p.ry || 0, p.rz || 0, 'YXZ')), s.setScalar(p.s || 1)); im.setMatrixAt(i, R.multiplyMatrices(P, o.matrixWorld)); });
     im.castShadow = shadow; im.receiveShadow = true; if (!mirror) im.layers.set(1); im.computeBoundingSphere(); parent.add(im); out.push(im);
   });
   return out;
+}
+const loose = new Map(); // parent -> small still pieces waiting to be joined
+export function joinLoose() { // call once a world is built: one mesh for each material
+  for (const [parent, by] of loose) for (const { mat, shadow, mirror, list } of by.values()) { const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = shadow; m.receiveShadow = true; if (!mirror) m.layers.set(1); parent.add(m); } loose.clear();
 }
 export const windTime = { value: 0 };
 // rock detail laid on from three sides, so steep faces don't stretch; crag3 keeps only its light and dark
