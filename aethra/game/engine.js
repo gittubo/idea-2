@@ -135,10 +135,25 @@ export function raw(key, path) {
   return scripts.get(path);
 }
 export function bytes(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
+// models are stored as 16-bit differences, deflated (blender/squeeze.mjs); this rebuilds the ordinary GLB
+export async function unsqueeze(buf) {
+  if (new DataView(buf).getUint32(0, true) !== 0x315a5156) return buf;
+  const hl = new DataView(buf).getUint32(4, true), all = new Uint8Array(await new Response(new Blob([new Uint8Array(buf, 8)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), segs = JSON.parse(new TextDecoder().decode(all.subarray(0, hl)));
+  let at = hl; for (const [, , n, comps, size] of segs) at += n * comps * (size || 2); const glb = all.slice(at), v = new DataView(glb.buffer); at = hl;
+  for (const [off, st, n, comps, size, lo, step] of segs) for (let c = 0; c < comps; c++) {
+    const w = size || 2; let p = 0;
+    for (let k = 0; k < n; k++) {
+      let d = all[at + k]; if (w > 1) d += all[at + n + k] * 256; if (w > 2) d += all[at + 2 * n + k] * 65536 + all[at + 3 * n + k] * 16777216; d = d % 2 ? -(d + 1) / 2 : d / 2;
+      const q = off + k * st + c * w * (size ? 1 : 2); if (w === 1) v.setUint8(q, p = p + d & 255); else if (w === 2) { p = p + d & 65535; if (size) v.setUint16(q, p, true); else v.setFloat32(q, lo[c] + p * step[c], true); } else v.setUint32(q, p = p + d >>> 0, true);
+    }
+    at += n * w;
+  }
+  return glb.buffer;
+}
 const models = new Map(), gltfLoader = new GLTFLoader();
 export function model(key, path = `assets/shared/${key}.js`) {
   if (!models.has(path)) {
-    const p = raw(key, path).then(b => gltfLoader.parseAsync(bytes(b), '')).then(g => {
+    const p = raw(key, path).then(b => unsqueeze(bytes(b))).then(b => gltfLoader.parseAsync(b, '')).then(g => {
       g.scene.updateMatrixWorld(true);
       g.scene.traverse(o => { if (!o.isMesh) return; o.userData.keep = true; const g = o.geometry, u = g.userData; if (u.full && !u.lite) { const a = g.index.array; u.lite = a.slice(u.full); g.setIndex(new THREE.BufferAttribute(a.slice(0, u.full), 1)); } for (const m of [o.material].flat()) for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k]) m[k].anisotropy = 4; });
       return g;
