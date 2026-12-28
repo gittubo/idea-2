@@ -21,6 +21,16 @@ On foot: WASD to move, Shift to sprint, hold X to walk, Space to jump. The full 
 
 To run it, serve this folder (`npx serve aethra`) and open `/game.html`. Models are stored as base64 `.js` files because the hosting page does not accept `.glb`.
 
+### Speed
+
+Press M in the game to show frames a second, draw calls and triangles.
+
+- People, grass and props that are out of view are not drawn. Small still pieces that share a material are joined into one mesh (`joinLoose` in `game/kit.js`), and the four race cars share their parts.
+- Shadows of still things are kept in a stored map and redrawn only when the shadow area moves on about 4 m (`bakeShadows` in `game/engine.js`). Mark a mesh `userData.still = true` only if it never moves.
+- Cars use a lighter version in reflections, in shadows and far away. `blender/lighter.mjs` adds it to a model.
+- Model geometry is stored as deflated 16-bit data. After you rebuild any model, run `node blender/squeeze.mjs <file.js>` on it (run `lighter.mjs` first if it needs a lighter version). Unpacked models still load.
+- `./bundle.sh <folder with three and esbuild in node_modules> <output folder>` makes the page players load, with all the code in one file. Copy `assets`, `planets` and `world` next to it.
+
 ### Blender
 
 Oblivion's machines are original models made in Blender. Open `blender/drone.blend` or `blender/warden.blend` (Blender 5.3 or newer) to look at them or change them. `blender/machine.py` builds both from scratch, and `sh blender/pack.sh` rebuilds them and packs them for the game. That overwrites the `.blend` files, so save hand edits under a new name.

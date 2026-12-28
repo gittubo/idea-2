@@ -1,6 +1,6 @@
 // The game: title, player, camera, controls, HUD, worlds and saving.
 import * as THREE from 'three';
-import { TAU, clamp, damp, lerp, angDiff, rand, isTouch, Q, setQuality, scene, camera, look, buildPipeline, watchSpeed, progress, followSun, bakeShadows, draw, lens } from './engine.js';
+import { TAU, clamp, damp, lerp, angDiff, rand, isTouch, Q, setQuality, scene, camera, renderer, look, buildPipeline, watchSpeed, progress, followSun, bakeShadows, draw, lens } from './engine.js';
 import { CAST, Person, loadClips, loadPerson } from './people.js';
 import { windTime, joinLoose } from './kit.js';
 import { buildCore, GATES } from './core.js';
@@ -64,7 +64,7 @@ function upgrades() {
 function menu() {
   if (mode !== 'play' || busy) return; const cur = save.quality || Q.name;
   panel('Paused', `<label>Picture quality <select id="q">${['high', 'medium', 'low'].map(q => `<option value="${q}" ${cur === q ? 'selected' : ''}>${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select></label><label>Sound <input type="checkbox" id="snd" ${save.sound ? 'checked' : ''}></label>
-    <table>${(isTouch ? [['Left thumb', 'Move, or steer'], ['Right side, drag', 'Look'], ['Buttons', 'Everything else']] : [['W A S D', 'Move, or drive'], ['Mouse', 'Look'], ['Shift', 'Sprint, or boost'], ['X', 'Hold to walk'], ['Space', 'Jump, or brake'], ['E', 'Use, talk'], ['1 2 3, click', 'Choose and use a power'], ['Q', 'Dash'], ['G, H, C', 'Dance, wave, cheer']]).map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
+    <table>${(isTouch ? [['Left thumb', 'Move, or steer'], ['Right side, drag', 'Look'], ['Buttons', 'Everything else']] : [['W A S D', 'Move, or drive'], ['Mouse', 'Look'], ['Shift', 'Sprint, or boost'], ['X', 'Hold to walk'], ['Space', 'Jump, or brake'], ['E', 'Use, talk'], ['1 2 3, click', 'Choose and use a power'], ['Q', 'Dash'], ['G, H, C', 'Dance, wave, cheer'], ['M', 'Show speed (FPS)']]).map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
     <details><summary>Credits</summary><p>People: Microsoft Rocketbox, © Microsoft, MIT licence. Running jumps and other motion: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Race car: CarConcept © 2024 Darmstadt Graphics Group GmbH, by Eric Chadwick, CC BY 4.0, changed. Scans, street furniture and skies: Poly Haven, CC0. Globe map: Solar System Scope, CC BY 4.0. Built with three.js.</p></details>`,
     [['Continue'], ...(world.id === 'core' ? [['Change person', () => title()]] : [['Return to The Core', () => travel('core')]])]);
   $('#q').onchange = e => { save.quality = e.target.value; store(); setQuality(save.quality); buildPipeline(); }; $('#snd').onchange = e => { save.sound = e.target.checked; Sound.mute(!save.sound); store(); };
@@ -217,7 +217,10 @@ function step(dt) {
   look.hurt.value = damp(look.hurt.value, body.hp < 30 && world.fight ? 0.35 : 0, 2.5, dt); look.fade.value = damp(look.fade.value, fadeTo, 9, dt); if (!world.car) look.speed.value = body.dash > 0 ? 0.7 : damp(look.speed.value, 0, 8, dt);
   moveCamera(dt); followSun(mode === 'play' ? pos : tgt.set(0, 0, 30), world.shadow); if (mode === 'play' && !busy) hud(dt);
 }
-function frame(ms) { requestAnimationFrame(frame); if (debug.hold) return; const dt = Math.min(0.05, (ms - last) / 1000 || 0.016); if (world && !busy) watchSpeed((ms - last) / 1000); last = ms; if (!world || (busy && fadeTo === 0)) return; if (busy && look.fade.value > 0.98) return; step(dt); if (world) draw(t); }
+let meter = null, frames = 0, since = 0; // M shows frames a second, draw calls and triangles
+function measure(ms) { frames++; if (ms - since < 1000) return; const i = renderer.info.render; meter.textContent = `${Math.round(frames * 1000 / (ms - since))} FPS · ${i.calls} draw calls · ${(i.triangles / 1e6).toFixed(2)}M triangles · ${Q.name} quality`; frames = 0; since = ms; }
+addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || typing(e)) return; if (meter) { meter.remove(); meter = null; return; } meter = document.createElement('div'); meter.style.cssText = 'position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:50;padding:4px 10px;border-radius:6px;background:#000a;color:#fff;font:13px/1.4 monospace;pointer-events:none'; meter.textContent = 'Measuring'; document.body.append(meter); frames = 0; since = performance.now(); });
+function frame(ms) { requestAnimationFrame(frame); if (debug.hold) return; const dt = Math.min(0.05, (ms - last) / 1000 || 0.016); if (world && !busy) watchSpeed((ms - last) / 1000); if (meter) measure(ms); last = ms; if (!world || (busy && fadeTo === 0)) return; if (busy && look.fade.value > 0.98) return; step(dt); if (world) draw(t); }
 addEventListener('resize', () => { hudT = 0; });
 
 (async function begin() {
