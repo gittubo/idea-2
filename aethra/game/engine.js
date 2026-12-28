@@ -140,12 +140,21 @@ export function model(key, path = `assets/shared/${key}.js`) {
   if (!models.has(path)) {
     const p = raw(key, path).then(b => gltfLoader.parseAsync(bytes(b), '')).then(g => {
       g.scene.updateMatrixWorld(true);
-      g.scene.traverse(o => { if (!o.isMesh) return; o.userData.keep = true; for (const m of [o.material].flat()) for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k]) m[k].anisotropy = 4; });
+      g.scene.traverse(o => { if (!o.isMesh) return; o.userData.keep = true; const g = o.geometry, u = g.userData; if (u.full && !u.lite) { const a = g.index.array; u.lite = a.slice(u.full); g.setIndex(new THREE.BufferAttribute(a.slice(0, u.full), 1)); } for (const m of [o.material].flat()) for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k]) m[k].anisotropy = 4; });
       return g;
     });
     p.catch(() => models.delete(path)); models.set(path, p);
   }
   return models.get(path);
+}
+// level of detail: a mesh whose file holds a lighter version (blender/lighter.mjs) draws it where the difference is under a pixel, in blurred reflections and in shadows
+const lodS = new THREE.Sphere(), lodP = new THREE.Vector3();
+export function lighten(o, near = false) { // near: some of its copies are always close to the camera
+  const g = o.geometry, u = g.userData; if (!u.lite) return o;
+  if (!u.both) { const all = new (g.index.array.constructor)(g.index.count + u.lite.length); all.set(g.index.array); all.set(u.lite, g.index.count); const j = u.both = new THREE.BufferGeometry(); for (const k in g.attributes) j.setAttribute(k, g.attributes[k]); j.setIndex(new THREE.BufferAttribute(all, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); j.boundingSphere = g.boundingSphere; j.boundingBox = g.boundingBox; }
+  const j = o.geometry = u.both, full = g.index.count, n = u.lite.length, off = u.off, set = l => l ? j.setDrawRange(full, n) : j.setDrawRange(0, full); j.setDrawRange(0, full);
+  const away = c => { if (o.isInstancedMesh) lodS.copy(o.boundingSphere); else lodS.copy(j.boundingSphere); lodS.applyMatrix4(o.matrixWorld); return lodP.setFromMatrixPosition(c.matrixWorld).distanceTo(lodS.center) - lodS.radius; };
+  o.onBeforeRender = (r, s, c) => set(c === camera ? !near && away(c) > off * 1500 : off <= 0.005 || away(c) > off * 700); o.onBeforeShadow = () => set(off <= 0.005); return o;
 }
 const texLoader = new THREE.TextureLoader(), texes = new Map();
 export function tex(path, { rep = 1, srgb = false } = {}) {
