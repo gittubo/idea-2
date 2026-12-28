@@ -76,6 +76,7 @@ export async function loadPerson(i, full = false) { // you are shown in full det
   return model('p' + i, `assets/people/p${i}.js`);
 }
 
+const q0 = new THREE.Matrix4();
 export class Person {
   constructor(gltf, idx) {
     this.idx = idx; this.sex = CAST[idx].sex; this.name = CAST[idx].name;
@@ -85,14 +86,15 @@ export class Person {
     this.body.traverse(o => {
       if (o.isBone || o.name === 'Bip01') this.bones[o.name] = o;
       if (!o.isMesh) return;
-      o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.userData.keep = true; markEyes(o);
+      o.castShadow = o.receiveShadow = true; o.userData.keep = true; markEyes(o);
       const m = o.material;
       if (m.name.startsWith('opacity')) { o.material = m.userData.hair ||= hair(m); o.castShadow = false; }
       else if (!m.userData.human) { m.userData.human = true; human(m, m.name.startsWith('head')); }
       o.material.envMapIntensity = m.name.startsWith('opacity') ? 0.7 : 1;
     });
     this.rig = pack.bones.map(n => this.bones[nodeName(n)] || null); this.bind = this.rig.map(b => b ? b.quaternion.clone() : null);
-    this.root.updateMatrixWorld(true); const hq = this.bones.Bip01_Head.getWorldQuaternion(new THREE.Quaternion()).invert(); this.fx = new THREE.Vector3(1, 0, 0).applyQuaternion(hq); this.fy = new THREE.Vector3(0, 1, 0).applyQuaternion(hq); // the face's own left-right and up axes
+    this.root.updateMatrixWorld(true); this.body.traverse(o => { if (o.isSkinnedMesh) { o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.4).applyMatrix4(q0.copy(o.matrixWorld).invert()); o.frustumCulled = true; } }); // roomy enough for any pose, so people out of view cost nothing
+    const hq = this.bones.Bip01_Head.getWorldQuaternion(new THREE.Quaternion()).invert(); this.fx = new THREE.Vector3(1, 0, 0).applyQuaternion(hq); this.fy = new THREE.Vector3(0, 1, 0).applyQuaternion(hq); // the face's own left-right and up axes
     this.pose = new Pose(); this.last = new Float32Array(NB * 4); this.off = new Float32Array(NB * 4); this.lastP = [0, 0, 0]; this.offP = [0, 0, 0]; this.inT = 0; this.inD = 1; this.fresh = true;
     this.phase = Math.random(); this.speed = 0; this.act = null; this.actT = 0; this.idle = pick2(['idle_neutral_01', 'idle_breathe_01']); this.idleT = Math.random() * 8; this.state = null; this.sT = 0;
     this.lift = 0; this.aimW = 0; this.aim = new THREE.Vector3(0, 0, 1); this.look = null; this.lookYaw = 0; this.lookPitch = 0; this.twist = 0; this.leanX = 0; this.leanZ = 0; this.yawV = 0; this.pYaw = null; this.pSpeed = 0; this.turnStep = 0; this.back = false; this.fallen = 0; this.down = false;
@@ -209,7 +211,7 @@ export function audience(parent, folk, places, light = 0.5) {
   const map = photograph(folk), g = new THREE.PlaneGeometry(1.4, 2.24).translate(0, 1.1, 0), cell = new Float32Array(places.length * 3), m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ uniforms: { map: { value: map }, light: { value: light } },
     vertexShader: 'attribute vec3 cell; varying vec2 vU; varying float vL; void main(){ vU = (uv + cell.xy) / vec2(8.0, 2.0); vL = cell.z; vec3 o = instanceMatrix[3].xyz; vec3 r = normalize(cross(vec3(0,1,0), cameraPosition - o)); gl_Position = projectionMatrix * viewMatrix * vec4(o + r * position.x + vec3(0, position.y, 0), 1.0); }',
     fragmentShader: 'uniform sampler2D map; uniform float light; varying vec2 vU; varying float vL; void main(){ vec4 c = texture2D(map, vU); if (c.a < 0.5) discard; gl_FragColor = vec4(c.rgb / c.a * light * vL, 1.0); }' }), places.length), M = new THREE.Matrix4();
-  places.forEach(([x, y, z], i) => { m.setMatrixAt(i, M.makeTranslation(x, y, z)); cell.set([Math.floor(Math.random() * COLS), Math.random() < 0.5 ? 0 : 1, 0.6 + Math.random() * 0.6], i * 3); }); g.setAttribute('cell', new THREE.InstancedBufferAttribute(cell, 3)); m.frustumCulled = false; parent.add(m); return m;
+  places.forEach(([x, y, z], i) => { m.setMatrixAt(i, M.makeTranslation(x, y, z)); cell.set([Math.floor(Math.random() * COLS), Math.random() < 0.5 ? 0 : 1, 0.6 + Math.random() * 0.6], i * 3); }); g.setAttribute('cell', new THREE.InstancedBufferAttribute(cell, 3)); m.computeBoundingSphere(); m.boundingSphere.radius += 2; parent.add(m); return m;
 }
 
 /* ---------- people who live in a place ---------- */
