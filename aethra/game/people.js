@@ -130,7 +130,7 @@ export class Person {
       if (this.actT >= c.dur) { if (this.once) { const f = this.then; this.act = null; this.once = false; this.then = null; this.settle(0.45); f && f(); } else { this.actT %= c.dur; this.settle(0.3); } }
     } else { // standing, walking and running are one continuous scale of speed; every gait is lined up on its left footfall
       const a = this.idle, w = []; this.idleT += dt; c = this.c(a); if (this.idleT >= c.dur) { this.idleT -= c.dur; this.idle = pick2(['idle_neutral_01', 'idle_breathe_01', 'idle_breathe_01', 'idle_look_around_01', 'idle_waiting_01']); this.settle(0.5); }
-      const G = [['walk_stroll_01', S.walk_stroll_01], ['walk_neutral', S.walk_neutral], ['walk_neutral', 1.8], ['run_slow_01', 2.15], ['run_neutral', S.run_neutral], ['run_fast_01', S.run_fast_01]];
+      const G = S.gaits ||= [['walk_stroll_01', S.walk_stroll_01], ['walk_neutral', S.walk_neutral], ['walk_neutral', 1.8], ['run_slow_01', 2.15], ['run_neutral', S.run_neutral], ['run_fast_01', S.run_fast_01]];
       if (s < G[0][1]) { const k = smooth(s / G[0][1]); addClip(P, this.c(this.idle), this.idleT, 1 - k); if (k) w.push([G[0][0], k]); }
       else { let i = 0; while (i < G.length - 2 && s > G[i + 1][1]) i++; const k = clamp((s - G[i][1]) / (G[i + 1][1] - G[i][1]), 0, 1); if (G[i][0] === G[i + 1][0]) w.push([G[i][0], 1]); else w.push([G[i][0], 1 - k], [G[i + 1][0], k]); }
       let stride = 0, sum = 0; for (const [n, k] of w) { stride += k * S[n] * this.c(n).dur; sum += k; }
@@ -141,12 +141,12 @@ export class Person {
     const q = P.q, L = this.last, F = this.off, start = this.inWant && !this.fresh && dt; if (this.inWant) { if (start) { this.inT = this.inD = this.inWant; } this.inWant = 0; } this.inT = Math.max(0, this.inT - (start ? 0 : dt)); const e = this.inT > 0 ? smooth(this.inT / this.inD) : 0;
     for (let i = 0; i < NB; i++) {
       const b = this.rig[i]; if (!b) continue; const o = i * 4; if (!P.w[i]) { b.quaternion.copy(this.bind[i]); continue; }
-      const l = 1 / (Math.hypot(q[o], q[o + 1], q[o + 2], q[o + 3]) || 1); b.quaternion.set(q[o] * l, q[o + 1] * l, q[o + 2] * l, q[o + 3] * l);
+      const l = 1 / (Math.sqrt(q[o] * q[o] + q[o + 1] * q[o + 1] + q[o + 2] * q[o + 2] + q[o + 3] * q[o + 3]) || 1); b.quaternion.set(q[o] * l, q[o + 1] * l, q[o + 2] * l, q[o + 3] * l);
       if (start) { q1.set(L[o], L[o + 1], L[o + 2], L[o + 3]); q2.copy(b.quaternion).invert(); q1.multiply(q2); if (q1.w < 0) q1.set(-q1.x, -q1.y, -q1.z, -q1.w); q1.toArray(F, o); }
       if (e) { q1.set(F[o], F[o + 1], F[o + 2], F[o + 3]); q2.identity().slerp(q1, e); b.quaternion.premultiply(q2); }
       b.quaternion.toArray(L, o);
     }
-    const pw = P.pw || 1; for (let k = 0; k < 3; k++) { let v = P.p[k] / pw; if (start) this.offP[k] = this.lastP[k] - v; if (e) v += this.offP[k] * e; this.lastP[k] = v; } this.bones.Bip01.position.set(...this.lastP); this.fresh = false;
+    const pw = P.pw || 1; for (let k = 0; k < 3; k++) { let v = P.p[k] / pw; if (start) this.offP[k] = this.lastP[k] - v; if (e) v += this.offP[k] * e; this.lastP[k] = v; } this.bones.Bip01.position.set(this.lastP[0], this.lastP[1], this.lastP[2]); this.fresh = false;
   }
   // turn one bone so that it points from itself to its child along dir (world space)
   point(bone, child, dir, w) {
