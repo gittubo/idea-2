@@ -206,11 +206,27 @@ export function followSun(p, size = 45) { // shadows cover the area round the pl
   const c = sun.shadow.camera;
   if (c.right !== size) { c.left = c.bottom = -size; c.right = c.top = size; c.updateProjectionMatrix(); }
   Lx.set(sunDir.z, 0, -sunDir.x).normalize(); Ly.crossVectors(sunDir, Lx);
-  const t = size * 2 / Q.shadow, a = Math.round(p.dot(Lx) / t) * t, b = Math.round(p.dot(Ly) / t) * t;
-  P0.copy(Lx).multiplyScalar(a).addScaledVector(Ly, b).addScaledVector(sunDir, p.dot(sunDir));
+  const x = size * 2 / Q.shadow, t = x * Math.round(size / 10 / x), a = Math.round(p.dot(Lx) / t) * t, b = Math.round(p.dot(Ly) / t) * t;
+  P0.copy(Lx).multiplyScalar(a).addScaledVector(Ly, b).addScaledVector(sunDir, Math.round(p.dot(sunDir) / t) * t);
   sun.target.position.copy(P0); sun.position.copy(P0).addScaledVector(sunDir, 160);
 }
 export { sunDir };
+
+/* ---------- baked shadows: still things are drawn into a stored map, renewed only when it moves on or one of them changes ---------- */
+const baked = { rt: null, map: null, key: '', still: [], moving: [] }, drawShadows = renderer.shadowMap.render, wipe = renderer.clear;
+export function bakeShadows(root) { baked.key = ''; baked.still = []; root.traverse(o => { if (o.isMesh && o.castShadow && o.userData.still) baked.still.push(o); }); }
+function blit(from, to) { const gl = renderer.getContext(), f = t => renderer.properties.get(t).__webglFramebuffer; renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, f(from)); renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f(to)); gl.blitFramebuffer(0, 0, from.width, from.height, 0, 0, to.width, to.height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST); renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null); }
+renderer.shadowMap.render = function (lights, s, cam) {
+  if (!this.enabled || (!this.autoUpdate && !this.needsUpdate) || !lights.length) return; if (s !== scene || !baked.still.length) return drawShadows.call(this, lights, s, cam);
+  const { x, y, z } = sun.target.position; let key = `${x},${y},${z},${sun.shadow.camera.right},${sun.shadow.mapSize.x},`; for (const o of baked.still) { let v = o; while (v && v.visible) v = v.parent; key += v ? 0 : 1; }
+  if (key !== baked.key || !sun.shadow.map || sun.shadow.map !== baked.map) {
+    baked.key = key; baked.moving = []; scene.traverse(o => { if (o.isMesh && o.castShadow && !o.userData.still) { baked.moving.push(o); o.castShadow = false; } });
+    drawShadows.call(this, lights, s, cam); for (const o of baked.moving) o.castShadow = true; const m = baked.map = sun.shadow.map;
+    if (!baked.rt || baked.rt.width !== m.width) { baked.rt?.dispose(); baked.rt = new THREE.WebGLRenderTarget(m.width, m.height, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); renderer.initRenderTarget(baked.rt); } blit(m, baked.rt);
+  }
+  for (const o of baked.still) o.castShadow = false; renderer.clear = () => blit(baked.rt, sun.shadow.map);
+  try { drawShadows.call(this, lights, s, cam); } finally { renderer.clear = wipe; for (const o of baked.still) o.castShadow = true; }
+};
 
 /* ---------- mirror floor: a second view from below the ground, blurred by roughness ---------- */
 const mirror = { on: false, y: 0, cam: new THREE.PerspectiveCamera(), rt: null, mat: { value: new THREE.Matrix4() }, tex: { value: null }, amt: { value: 0 }, hide: [] };

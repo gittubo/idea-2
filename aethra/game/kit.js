@@ -132,7 +132,7 @@ const M = new THREE.Matrix4(), E = new THREE.Euler(), QN = new THREE.Quaternion(
 export class Batch { // collects still geometry and draws each material in one call
   constructor() { this.m = new Map(); }
   add(mat, geo, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0) { M.compose(PV.set(x, y, z), QN.setFromEuler(E.set(rx, ry, rz, 'YXZ')), ONE); geo.applyMatrix4(M); (this.m.get(mat) || this.m.set(mat, []).get(mat)).push(geo.index ? geo : geo); return this; }
-  build(parent, { shadow = true, mirror = true } = {}) { for (const [mat, gs] of this.m) { const list = gs.map(g => { const o = g.index ? g.toNonIndexed() : g; for (const k in o.attributes) if (!['position', 'normal', 'uv'].includes(k)) o.deleteAttribute(k); return o; }); const mesh = new THREE.Mesh(mergeGeometries(list), mat); mesh.castShadow = shadow && !mat.isMeshBasicMaterial; mesh.receiveShadow = !mat.isMeshBasicMaterial; if (!mirror) mesh.layers.set(1); parent.add(mesh); } this.m.clear(); }
+  build(parent, { shadow = true, mirror = true } = {}) { for (const [mat, gs] of this.m) { const list = gs.map(g => { const o = g.index ? g.toNonIndexed() : g; for (const k in o.attributes) if (!['position', 'normal', 'uv'].includes(k)) o.deleteAttribute(k); return o; }); const mesh = new THREE.Mesh(mergeGeometries(list), mat); mesh.userData.still = true; mesh.castShadow = shadow && !mat.isMeshBasicMaterial; mesh.receiveShadow = !mat.isMeshBasicMaterial; if (!mirror) mesh.layers.set(1); parent.add(mesh); } this.m.clear(); }
 }
 
 /* ---------- scanned models, many copies ---------- */
@@ -152,7 +152,7 @@ function copies(parent, gltf, places, { shadow = true, mirror = true, tint = nul
       const names = ['position', 'normal', 'uv'].filter(k => o.geometry.attributes[k]), key = [mat.uuid, shadow, mirror, names, !!o.geometry.index].join(); let by = loose.get(parent); if (!by) loose.set(parent, by = new Map()); if (!by.has(key)) by.set(key, { mat, shadow, mirror, list: [] });
       for (const p of places) { const g = new THREE.BufferGeometry(); for (const k of names) g.setAttribute(k, o.geometry.attributes[k].clone()); if (o.geometry.index) g.setIndex(o.geometry.index.clone()); P.compose(PV.set(p.x, p.y || 0, p.z), QN.setFromEuler(E.set(p.rx || 0, p.ry || 0, p.rz || 0, 'YXZ')), s.setScalar(p.s || 1)); R.multiplyMatrices(P, o.matrixWorld); if (mat.userData.lights) { const u = g.attributes.uv, w = (v, k) => { const q = Math.fround(Math.fround(v) * Math.fround(k)); return Math.floor((q - Math.floor(q)) * 40); }, a = w(R.elements[12], 0.137), b = w(R.elements[14], 0.219); for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) + a, u.getY(i) + b); } by.get(key).list.push(g.applyMatrix4(R)); } return; // the same rooms stay lit
     }
-    const im = new THREE.InstancedMesh(o.geometry, mat, places.length); im.userData.keep = true;
+    const im = new THREE.InstancedMesh(o.geometry, mat, places.length); im.userData.keep = im.userData.still = true;
     places.forEach((p, i) => { P.compose(PV.set(p.x, p.y || 0, p.z), QN.setFromEuler(E.set(p.rx || 0, p.ry || 0, p.rz || 0, 'YXZ')), s.setScalar(p.s || 1)); im.setMatrixAt(i, R.multiplyMatrices(P, o.matrixWorld)); });
     im.castShadow = shadow; im.receiveShadow = true; if (!mirror) im.layers.set(1); im.computeBoundingSphere(); parent.add(im); out.push(im);
   });
@@ -160,7 +160,7 @@ function copies(parent, gltf, places, { shadow = true, mirror = true, tint = nul
 }
 const loose = new Map(); // parent -> small still pieces waiting to be joined
 export function joinLoose() { // call once a world is built: one mesh for each material
-  for (const [parent, by] of loose) for (const { mat, shadow, mirror, list } of by.values()) { const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = shadow; m.receiveShadow = true; if (!mirror) m.layers.set(1); parent.add(m); } loose.clear();
+  for (const [parent, by] of loose) for (const { mat, shadow, mirror, list } of by.values()) { const m = new THREE.Mesh(mergeGeometries(list), mat); m.userData.still = true; m.castShadow = shadow; m.receiveShadow = true; if (!mirror) m.layers.set(1); parent.add(m); } loose.clear();
 }
 export const windTime = { value: 0 };
 // rock detail laid on from three sides, so steep faces don't stretch; crag3 keeps only its light and dark
